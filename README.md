@@ -1,9 +1,10 @@
 # SoW Mod Kit: Shadow of War game files in Blender
 
 One Blender add-on for modding Shadow of War, with the same code usable from
-the command line. Today it covers animations: it reads and writes the game's
-animation libraries (`.anix`, ANIX version 44) and skeletons (`.skel`,
-SKEL 17), and moves clips between them and Blender. Armor, textures and
+the command line. Today it finds and extracts any of the game's files, and it
+covers animations: it reads and writes the game's animation libraries
+(`.anix`, ANIX version 44) and skeletons (`.skel`, SKEL 17), and moves clips
+between them and Blender. Armor, textures and
 installing a mod into the game come next (see "Not covered yet").
 
 The animation code is our own, written from the community format
@@ -12,6 +13,12 @@ CC BY 4.0).
 
 ## Parts
 
+- `sowkit/archive.py` reads the game's archives (`.arch06`, LTAR 4): the
+  file list and the files, unpacking compressed chunks with the game's own
+  Oodle library (`x64\oo2core_5_win64.dll`).
+- `sowkit/game.py` indexes every archive `x64\default.archcfg` lists. The
+  game searches that list from the bottom up, so for a name found in several
+  archives the last one listed wins; that is the copy the kit uses.
 - `sowkit/skel.py` reads a skeleton: bones with their bind pose (global,
   centimetres, Y up) and the `.anix` libraries the skeleton may play.
 - `sowkit/anix.py` reads a library (clips, tracks, events, footer) and
@@ -25,18 +32,23 @@ CC BY 4.0).
 
 ## Getting the game files
 
-The archives (`.arch06`) store files by base name. Extracting them is not in
-the kit yet (it is the next step); until then use an LTAR extractor such as
-`ltar_extract.py` from the GENMem project:
+The archives store files by base name (no folders). In Blender, the "Game
+files" panel does it: set the game folder once (it is kept in the add-on's
+preferences), type part of a name or a regular expression, press Find, pick a
+file and press Extract. Skeletons and animation libraries land in their
+fields right away. The list shows which archive the game takes each file
+from. Nothing in the game folder is written.
 
-```
-python -I ltar_extract.py Patch_DLC4.arch06 list "^player_base\.skel$"
-python -I ltar_extract.py Patch_DLC4.arch06 get <row> <out file>
+From Python:
+
+```python
+from sowkit import game
+g = game.Game(r"<game folder>")
+g.find(r"^player_base\.skel$")          # ['player_base.skel']
+open("player_base.skel", "wb").write(g.read("player_base.skel"))
 ```
 
-Most libraries are in `Patch_DLC3.arch06`; later patches carry newer copies,
-take the newest. Talion's skeleton is `player_base.skel`, orcs use
-`orc_base.skel`. Rigs with meshes come from Monstey Mesh Publisher (import
+Talion's skeleton is `player_base.skel`, orcs use `orc_base.skel`. Rigs with meshes come from Monstey Mesh Publisher (import
 the `.mesh` without its `.skel`, then name the bones from the `.skel`).
 
 ## In Blender
@@ -65,6 +77,7 @@ python -I tests/test_skel.py   [folder with extracted game files]
 python -I tests/test_anix.py   [folder]
 python -I tests/test_pose.py   [folder]
 python -I tests/test_writer.py [folder]
+python -I tests/test_archive.py [game folder]
 python -I tests/test_addon.py  <path to blender.exe>
 ```
 
@@ -81,7 +94,6 @@ Publisher, whose Blender add-on is GPL-3.0.
 
 ## Not covered yet
 
-- Finding and extracting game files from inside Blender.
 - Installing a mod into the game (our own archive listed in
   `x64\default.archcfg`).
 - Textures (`.tex` = a TEXR header around a DDS; the sharpest mips are

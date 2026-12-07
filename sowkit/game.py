@@ -1,0 +1,41 @@
+"""The game's files: every archive x64\\default.archcfg lists, in its order
+("file search order is from the bottom up", so a later archive wins), indexed
+by base name. Names compare without case. The loose folder the list also names
+(..\\Game) is searched last by the game and holds no models or animations, so
+it is left out.
+"""
+import os
+import re
+
+from sowkit import archive
+
+
+class Game:
+    def __init__(self, root):
+        x64 = os.path.join(root, "x64")
+        with open(os.path.join(x64, "default.archcfg"), encoding="utf-8", errors="replace") as f:
+            listed = [line.strip() for line in f]
+        self.archives = []
+        for line in listed:
+            if line.startswith(";") or not line.lower().endswith(".arch06"):
+                continue
+            path = os.path.normpath(os.path.join(x64, line))
+            if os.path.isfile(path) and path not in self.archives:
+                self.archives.append(path)
+        self.files = {}
+        for path in self.archives:
+            for entry in archive.entries(path):
+                self.files[entry.name.lower()] = (path, entry)
+        dll = os.path.join(x64, "oo2core_5_win64.dll")
+        self.oodle = dll if os.path.isfile(dll) else None
+
+    def find(self, pattern):
+        rx = re.compile(pattern, re.I)
+        return sorted((entry.name for _, entry in self.files.values() if rx.search(entry.name)), key=str.lower)
+
+    def where(self, name):
+        return self.files[name.lower()][0]
+
+    def read(self, name):
+        path, entry = self.files[name.lower()]
+        return archive.read(path, entry, self.oodle)

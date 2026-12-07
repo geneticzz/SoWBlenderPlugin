@@ -11,30 +11,61 @@ here = os.path.dirname(os.path.abspath(__file__))
 blender = sys.argv[1]
 
 PROBE = r'''
-import json, sys, warnings
+import json, os, struct, sys, warnings
+import addon_utils
 import bpy
-root = sys.argv[sys.argv.index("--") + 1]
+root, work = sys.argv[sys.argv.index("--") + 1:][:2]
 sys.path.insert(0, root)
+addon_utils.enable("sow_modkit", default_set=True)
 import sow_modkit
-sow_modkit.register()
 from sowkit import anix
 s = bpy.context.scene.sow_modkit
 props = s.bl_rna.properties
+paths = ("skeleton_path", "library_path", "export_path", "work_folder")
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
-    for name in ("skeleton_path", "library_path", "export_path"):
+    for name in paths:
         setattr(s, name, "//x")
 report = {
     "name": sow_modkit.bl_info["name"],
     "addon_file": sow_modkit.__file__,
     "sowkit_file": anix.__file__,
-    "operators": [hasattr(bpy.ops.sow_modkit, n) for n in ("import_clip", "export_clip")],
-    "relative": [props[n].is_path_supports_blend_relative for n in ("skeleton_path", "library_path", "export_path")],
+    "operators": [hasattr(bpy.ops.sow_modkit, n) for n in ("import_clip", "export_clip", "find_files", "extract_file")],
+    "relative": [props[n].is_path_supports_blend_relative for n in paths],
     "output": props["export_path"].is_path_output,
     "warnings": [str(w.message) for w in caught],
-    "panels": sorted(c.bl_label for c in sow_modkit._classes if issubclass(c, bpy.types.Panel)),
+    "panels": [c.bl_label for c in sow_modkit._classes if issubclass(c, bpy.types.Panel)],
 }
-sow_modkit.unregister()
+
+# A game folder with one archive, as x64\default.archcfg lists it.
+game = os.path.join(work, "game")
+os.makedirs(os.path.join(game, "x64"))
+files = [("kit_base.skel", b"SKELDATA"), ("kit_clips.anix", b"ANIXDATA")]
+names = b"".join(n.encode() + b"\0" for n, _ in files)
+start = 48 + len(names) + 30 * len(files)
+table, data, at = b"", b"", 0
+for n, payload in files:
+    table += struct.pack("<IQQQBB", at, start + len(data), len(payload), len(payload), 1, 9)
+    at += len(n) + 1
+    data += payload
+with open(os.path.join(game, "Kit.Arch06"), "wb") as f:
+    f.write(struct.pack("<4s5I", b"LTAR", 4, len(names), 0, len(files), 1) + bytes(24) + names + table + data)
+with open(os.path.join(game, "x64", "default.archcfg"), "w") as f:
+    f.write("..\\Kit.Arch06\n")
+
+bpy.context.preferences.addons["sow_modkit"].preferences.game_folder = game
+s.work_folder = os.path.join(work, "extracted")
+s.search = "kit_"
+report["find"] = list(bpy.ops.sow_modkit.find_files())
+report["results"] = [(r.name, r.archive) for r in s.results]
+found = [r.name for r in s.results]
+for name, field in (("kit_base.skel", "skeleton_path"), ("kit_clips.anix", "library_path")):
+    s.result_index = found.index(name)
+    bpy.ops.sow_modkit.extract_file()
+    target = bpy.path.abspath(getattr(s, field))
+    report[field] = [os.path.basename(target), open(target, "rb").read().decode()]
+
+addon_utils.disable("sow_modkit", default_set=True)
 report["unregistered"] = not hasattr(bpy.types.Scene, "sow_modkit")
 print("PROBE " + json.dumps(report))
 '''
@@ -49,7 +80,7 @@ with tempfile.TemporaryDirectory() as work:
     with open(probe, "w") as f:
         f.write(PROBE)
     run = subprocess.run([blender, "--background", "--factory-startup", "--python-exit-code", "1",
-                          "--python", probe, "--", root], capture_output=True, text=True, timeout=300)
+                          "--python", probe, "--", root, work], capture_output=True, text=True, timeout=300)
     lines = [line for line in run.stdout.splitlines() if line.startswith("PROBE ")]
     assert run.returncode == 0 and lines, run.stdout[-2000:] + run.stderr[-2000:]
     report = json.loads(lines[-1][6:])
@@ -58,8 +89,12 @@ inside = os.path.normcase(os.path.join(root, "sow_modkit"))
 assert report["name"] == "SoW Mod Kit", report
 assert os.path.normcase(report["addon_file"]).startswith(inside), report
 assert os.path.normcase(report["sowkit_file"]).startswith(inside), report  # its own copy, not the repo's
-assert report["operators"] == [True, True], report
-assert report["relative"] == [True, True, True] and report["output"] and not report["warnings"], report
-assert report["panels"] == ["Animation", "SoW Mod Kit"], report
+assert report["operators"] == [True, True, True, True], report
+assert report["relative"] == [True, True, True, True] and report["output"] and not report["warnings"], report
+assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation"], report
+assert report["find"] == ["FINISHED"], report
+assert sorted(report["results"]) == [["kit_base.skel", "Kit.Arch06"], ["kit_clips.anix", "Kit.Arch06"]], report
+assert report["skeleton_path"] == ["kit_base.skel", "SKELDATA"], report  # extracted and put where it is used
+assert report["library_path"] == ["kit_clips.anix", "ANIXDATA"], report
 assert report["unregistered"], report
 print("addon: ok (registered in Blender)")

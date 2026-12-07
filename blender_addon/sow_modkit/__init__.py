@@ -1,5 +1,6 @@
 """SoW Mod Kit: Shadow of War game files into and out of Blender."""
 import os
+import re
 import sys
 
 import bpy
@@ -7,10 +8,11 @@ import bpy
 bl_info = {
     "name": "SoW Mod Kit",
     "author": "GENMem",
-    "version": (0, 2, 0),
+    "version": (0, 3, 0),
     "blender": (5, 1, 0),
     "location": "View3D > Sidebar > SoW Mod Kit",
-    "description": "Shadow of War modding: animation clips (.anix) onto rigs and back into game libraries",
+    "description": "Shadow of War modding: game files, animation clips (.anix) onto rigs and back into game "
+                   "libraries",
     "category": "Import-Export",
 }
 
@@ -40,6 +42,34 @@ def _clip_items(self, context):
 
 
 _RELATIVE = {"PATH_SUPPORTS_BLEND_RELATIVE"}
+_MAX_RESULTS = 500
+_games = {}
+
+
+class SowKitPreferences(bpy.types.AddonPreferences):
+    bl_idname = __name__
+    game_folder: bpy.props.StringProperty(name="Game folder", subtype="DIR_PATH",
+                                          description="The Shadow of War folder (holds x64 and the .arch06 files)")
+
+    def draw(self, context):
+        self.layout.prop(self, "game_folder")
+
+
+def _game(context):
+    """The game's file index, built once per game folder and rebuilt when default.archcfg changes."""
+    from sowkit import game
+    root = bpy.path.abspath(context.preferences.addons[__name__].preferences.game_folder)
+    if not root:
+        raise ValueError("set the game folder first")
+    stamp = os.path.getmtime(os.path.join(root, "x64", "default.archcfg"))
+    cached = _games.get(root)
+    if not cached or cached[0] != stamp:
+        _games[root] = (stamp, game.Game(root))  # ponytail: a game update while Blender runs needs a restart
+    return _games[root][1]
+
+
+class SowKitFile(bpy.types.PropertyGroup):
+    archive: bpy.props.StringProperty()
 
 
 class SowKitSettings(bpy.types.PropertyGroup):
@@ -53,6 +83,11 @@ class SowKitSettings(bpy.types.PropertyGroup):
         name="Game path", default="characters\\animationcharacters\\gen\\gen_finishers.anix",
         description="The path the game's skeleton lists this library under")
     clip_name: bpy.props.StringProperty(name="Clip name", default="GEN_Finisher", maxlen=47)
+    search: bpy.props.StringProperty(name="Find", description="Part of a file name, or a regular expression")
+    results: bpy.props.CollectionProperty(type=SowKitFile)
+    result_index: bpy.props.IntProperty()
+    work_folder: bpy.props.StringProperty(name="Extract to", subtype="DIR_PATH", default="//sow_game_files/",
+                                          options=_RELATIVE)
 
 
 def _armature(context):
@@ -113,6 +148,73 @@ class SOWKIT_OT_export_clip(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class SOWKIT_OT_find_files(bpy.types.Operator):
+    bl_idname = "sow_modkit.find_files"
+    bl_label = "Find"
+    bl_description = "List the game's files whose name matches (the copy the game uses)"
+
+    def execute(self, context):
+        s = context.scene.sow_modkit
+        try:
+            g = _game(context)
+            try:
+                names = g.find(s.search)
+            except re.error:
+                names = g.find(re.escape(s.search))
+        except (OSError, ValueError) as error:
+            self.report({"ERROR"}, "Game files: %s" % error)
+            return {"CANCELLED"}
+        s.results.clear()
+        for name in names[:_MAX_RESULTS]:
+            item = s.results.add()
+            item.name = name
+            item.archive = os.path.basename(g.where(name))
+        s.result_index = 0
+        shown = " (first %d shown)" % _MAX_RESULTS if len(names) > _MAX_RESULTS else ""
+        self.report({"INFO"}, "%d files%s" % (len(names), shown))
+        return {"FINISHED"}
+
+
+class SOWKIT_OT_extract_file(bpy.types.Operator):
+    bl_idname = "sow_modkit.extract_file"
+    bl_label = "Extract"
+    bl_description = "Copy the chosen file out of the game's archives; a skeleton or library also goes into its field"
+
+    @classmethod
+    def poll(cls, context):
+        s = context.scene.sow_modkit
+        return 0 <= s.result_index < len(s.results)
+
+    def execute(self, context):
+        s = context.scene.sow_modkit
+        name = os.path.basename(s.results[s.result_index].name)  # never a path out of the folder
+        if s.work_folder.startswith("//") and not bpy.data.filepath:
+            self.report({"ERROR"}, "Save the .blend first, or choose a folder to extract to")
+            return {"CANCELLED"}
+        folder = bpy.path.abspath(s.work_folder)
+        target = os.path.join(folder, name)
+        try:
+            data = _game(context).read(name)
+            os.makedirs(folder, exist_ok=True)
+            with open(target, "wb") as f:
+                f.write(data)
+        except (OSError, ValueError, KeyError) as error:
+            self.report({"ERROR"}, "%s: %s" % (name, error))
+            return {"CANCELLED"}
+        field = {".skel": "skeleton_path", ".anix": "library_path"}.get(os.path.splitext(name)[1].lower())
+        if field:
+            setattr(s, field, target)
+        self.report({"INFO"}, "%s: %d bytes to %s" % (name, len(data), folder))
+        return {"FINISHED"}
+
+
+class SOWKIT_UL_files(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        row = layout.row()
+        row.label(text=item.name)
+        row.label(text=item.archive)
+
+
 class SOWKIT_PT_main(bpy.types.Panel):
     bl_label = "SoW Mod Kit"
     bl_space_type = "VIEW_3D"
@@ -124,6 +226,25 @@ class SOWKIT_PT_main(bpy.types.Panel):
         layout.prop(context.scene.sow_modkit, "skeleton_path")
         if _armature(context) is None:
             layout.label(text="Select an armature", icon="INFO")
+
+
+class SOWKIT_PT_files(bpy.types.Panel):
+    bl_label = "Game files"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "SoW Mod Kit"
+    bl_parent_id = "SOWKIT_PT_main"
+
+    def draw(self, context):
+        s = context.scene.sow_modkit
+        layout = self.layout
+        layout.prop(context.preferences.addons[__name__].preferences, "game_folder")
+        row = layout.row(align=True)
+        row.prop(s, "search", text="")
+        row.operator("sow_modkit.find_files", icon="VIEWZOOM")
+        layout.template_list("SOWKIT_UL_files", "", s, "results", s, "result_index", rows=6)
+        layout.prop(s, "work_folder")
+        layout.operator("sow_modkit.extract_file", icon="IMPORT")
 
 
 class SOWKIT_PT_animation(bpy.types.Panel):
@@ -148,7 +269,9 @@ class SOWKIT_PT_animation(bpy.types.Panel):
         box.operator("sow_modkit.export_clip")
 
 
-_classes = (SowKitSettings, SOWKIT_OT_import_clip, SOWKIT_OT_export_clip, SOWKIT_PT_main, SOWKIT_PT_animation)
+_classes = (SowKitPreferences, SowKitFile, SowKitSettings, SOWKIT_OT_import_clip, SOWKIT_OT_export_clip,
+            SOWKIT_OT_find_files, SOWKIT_OT_extract_file, SOWKIT_UL_files, SOWKIT_PT_main, SOWKIT_PT_files,
+            SOWKIT_PT_animation)
 
 
 def register():
