@@ -73,14 +73,46 @@ def _game(context):
     return _games[root][1]
 
 
-def _extract(context, path, keep=False):
-    """Copies a game file into the extract folder under its base name and returns the local path.
-    keep: leave a local copy that is already there (it may hold the user's changes)."""
+def _work_folder(context):
     s = context.scene.sow_modkit
     if s.work_folder.startswith("//") and not bpy.data.filepath:
         raise ValueError("save the .blend first, or choose a folder to extract to")
-    folder = bpy.path.abspath(s.work_folder)
-    target = os.path.join(folder, os.path.basename(path.replace("\\", "/")))  # never a path out of the folder
+    return bpy.path.abspath(s.work_folder)
+
+
+def _base(path):
+    return os.path.basename(path.replace("\\", "/"))  # a game path's file name: never a path out of a folder
+
+
+def _companions(context, path):
+    """A .tex and the larger levels the game keeps apart (.tex0, .texuhd) as (path, Texture), smallest
+    first. A companion that is not the same image a power of two larger is left out (stale game files)."""
+    from sowkit import tex
+    g = _game(context)
+    base = tex.read(g.read(path))
+    found = [(path, base)]
+    for end in ("0", "uhd"):
+        if (path + end).lower() in g.files:
+            other = tex.read(g.read(path + end))
+            if tex.consistent(base, other):
+                found.append((path + end, other))
+    return found
+
+
+def _mod_set(s, path, source):
+    for item in s.mod_files:
+        if item.name.lower() == path.lower():
+            item.source = source
+            return
+    item = s.mod_files.add()
+    item.name, item.source = path, source
+
+
+def _extract(context, path, keep=False):
+    """Copies a game file into the extract folder under its base name and returns the local path.
+    keep: leave a local copy that is already there (it may hold the user's changes)."""
+    folder = _work_folder(context)
+    target = os.path.join(folder, _base(path))
     if not (keep and os.path.isfile(target)):
         data = _game(context).read(path)
         os.makedirs(folder, exist_ok=True)
@@ -116,6 +148,8 @@ class SowKitSettings(bpy.types.PropertyGroup):
                                           options=_RELATIVE)
     mod_files: bpy.props.CollectionProperty(type=SowKitModFile)
     mod_index: bpy.props.IntProperty()
+    texture_image: bpy.props.PointerProperty(type=bpy.types.Image, name="Texture",
+                                             description="An image opened from a game texture")
 
 
 def _armature(context):
@@ -249,10 +283,90 @@ class SOWKIT_OT_mod_add(bpy.types.Operator):
         except (OSError, ValueError, KeyError) as error:
             self.report({"ERROR"}, "%s: %s" % (path, error))
             return {"CANCELLED"}
-        item = s.mod_files.add()
-        item.name = path
-        item.source = target
+        _mod_set(s, path, target)
         s.mod_index = len(s.mod_files) - 1
+        return {"FINISHED"}
+
+
+class SOWKIT_OT_open_texture(bpy.types.Operator):
+    bl_idname = "sow_modkit.open_texture"
+    bl_label = "Open texture"
+    bl_description = ("Open the chosen .tex as an image at its largest size (from the .tex0 or .texuhd when the "
+                      "game has them), saved as PNG next to the extracted files")
+
+    @classmethod
+    def poll(cls, context):
+        s = context.scene.sow_modkit
+        return 0 <= s.result_index < len(s.results) and s.results[s.result_index].name.lower().endswith(".tex")
+
+    def execute(self, context):
+        import numpy as np
+        from sowkit import bc, tex
+        s = context.scene.sow_modkit
+        path = s.results[s.result_index].name
+        try:
+            largest = _companions(context, path)[-1][1]
+            rgba = bc.decode(largest.fmt, largest.levels[0], largest.width, largest.height)
+            png = os.path.splitext(_extract(context, path))[0] + ".png"
+        except (OSError, ValueError, KeyError) as error:
+            self.report({"ERROR"}, "%s: %s" % (path, error))
+            return {"CANCELLED"}
+        name = os.path.splitext(os.path.basename(png))[0]
+        image = bpy.data.images.get(name)
+        if image is None or tuple(image.size) != (largest.width, largest.height):
+            image = bpy.data.images.new(name, largest.width, largest.height, alpha=True)
+        image.colorspace_settings.name = "sRGB" if name.lower().endswith("_d") else "Non-Color"
+        image.pixels.foreach_set((np.flipud(rgba).astype(np.float32) / 255).ravel())
+        image.filepath_raw = png
+        image.file_format = "PNG"
+        image.save()
+        image["sow_texture"] = path
+        s.texture_image = image
+        self.report({"INFO"}, "%s: %dx%d %s" % (name, largest.width, largest.height, bc.FORMATS[largest.fmt]))
+        return {"FINISHED"}
+
+
+class SOWKIT_OT_texture_to_mod(bpy.types.Operator):
+    bl_idname = "sow_modkit.texture_to_mod"
+    bl_label = "Texture to mod"
+    bl_description = ("Encode the image into the game texture and its larger companions (their sizes and format, "
+                      "new mip levels), write them to the extract folder's mod folder and put them into the mod")
+
+    @classmethod
+    def poll(cls, context):
+        image = context.scene.sow_modkit.texture_image
+        return image is not None and "sow_texture" in image
+
+    def execute(self, context):
+        import numpy as np
+        from sowkit import bc, tex
+        s = context.scene.sow_modkit
+        image = s.texture_image
+        path = image["sow_texture"]
+        width, height = image.size
+        pixels = np.empty(width * height * 4, np.float32)
+        image.pixels.foreach_get(pixels)
+        chain = bc.mips(np.flipud(np.clip(np.rint(pixels.reshape(height, width, 4) * 255), 0, 255).astype(np.uint8)))
+        level_of = {(level.shape[1], level.shape[0]): i for i, level in enumerate(chain)}
+        written = []
+        try:
+            folder = os.path.join(_work_folder(context), "mod")
+            for name, t in _companions(context, path):
+                start = level_of.get((t.width, t.height))
+                if start is None or start + len(t.levels) > len(chain):
+                    raise ValueError("%s needs an image of %dx%d or a power of two larger; this one is %dx%d"
+                                     % (_base(name), t.width, t.height, width, height))
+                t.levels = [bc.encode(t.fmt, chain[start + i]) for i in range(len(t.levels))]
+                os.makedirs(folder, exist_ok=True)
+                target = os.path.join(folder, _base(name))
+                with open(target, "wb") as f:
+                    f.write(tex.write(t))
+                _mod_set(s, name, target)
+                written.append(_base(name))
+        except (OSError, ValueError, KeyError) as error:
+            self.report({"ERROR"}, "Texture to mod: %s" % error)
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Into the mod: " + ", ".join(written))
         return {"FINISHED"}
 
 
@@ -386,6 +500,23 @@ class SOWKIT_PT_animation(bpy.types.Panel):
         box.operator("sow_modkit.export_clip")
 
 
+class SOWKIT_PT_textures(bpy.types.Panel):
+    bl_label = "Textures"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "SoW Mod Kit"
+    bl_parent_id = "SOWKIT_PT_main"
+
+    def draw(self, context):
+        s = context.scene.sow_modkit
+        layout = self.layout
+        layout.operator("sow_modkit.open_texture", icon="IMAGE_DATA")
+        layout.prop(s, "texture_image")
+        if s.texture_image is not None and "sow_texture" in s.texture_image:
+            layout.label(text=s.texture_image["sow_texture"])
+        layout.operator("sow_modkit.texture_to_mod", icon="EXPORT")
+
+
 class SOWKIT_PT_mod(bpy.types.Panel):
     bl_label = "Mod"
     bl_space_type = "VIEW_3D"
@@ -413,8 +544,9 @@ class SOWKIT_PT_mod(bpy.types.Panel):
 
 _classes = (SowKitPreferences, SowKitFile, SowKitModFile, SowKitSettings, SOWKIT_OT_import_clip,
             SOWKIT_OT_export_clip, SOWKIT_OT_find_files, SOWKIT_OT_extract_file, SOWKIT_OT_mod_add,
-            SOWKIT_OT_mod_remove, SOWKIT_OT_mod_install, SOWKIT_OT_mod_uninstall, SOWKIT_UL_files, SOWKIT_UL_mod,
-            SOWKIT_PT_main, SOWKIT_PT_files, SOWKIT_PT_animation, SOWKIT_PT_mod)
+            SOWKIT_OT_mod_remove, SOWKIT_OT_mod_install, SOWKIT_OT_mod_uninstall, SOWKIT_OT_open_texture,
+            SOWKIT_OT_texture_to_mod, SOWKIT_UL_files, SOWKIT_UL_mod, SOWKIT_PT_main, SOWKIT_PT_files,
+            SOWKIT_PT_animation, SOWKIT_PT_textures, SOWKIT_PT_mod)
 
 
 def register():

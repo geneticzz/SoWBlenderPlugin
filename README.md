@@ -27,6 +27,12 @@ addresses) is in [docs/game-notes.md](docs/game-notes.md).
 - `sowkit/game.py` indexes every archive `x64\default.archcfg` lists. The
   game searches that list from the bottom up, so for a path found in several
   archives the last one listed wins; that is the copy the kit uses.
+- `sowkit/tex.py` reads and writes textures (`.tex` and the larger levels in
+  `.tex0`/`.texuhd`): the TEXR header and DDS header stay as they are, the mip
+  levels are exchanged at the same size and format. `tex.consistent` tells
+  whether a `.tex0`/`.texuhd` really holds the same image.
+- `sowkit/bc.py` decodes and encodes BC1 (DXT1), BC3 (DXT5) and BGRA8 with
+  numpy, and builds mip chains.
 - `sowkit/skel.py` reads a skeleton: bones with their bind pose (global,
   centimetres, Y up) and the `.anix` libraries the skeleton may play.
 - `sowkit/anix.py` reads a library (clips, tracks, events, footer) and
@@ -74,7 +80,14 @@ the `.mesh` without its `.skel`, then name the bones from the `.skel`).
    the library will be listed under and the file to write, then Export
    library. It takes the scene frame range of the selected rig.
 
-5. Mod: pick a file in "Game files" and press Add to mod. Its local copy
+5. Textures: pick a `.tex` in "Game files" and press Open texture. The kit
+   builds an image at the largest size the game has (from the `.tex0` or
+   `.texuhd` when they belong to it), saves it as PNG next to the extracted
+   files and selects it. Paint it in Blender, or edit the PNG elsewhere and
+   reload it, keeping its size. Texture to mod encodes it back into every
+   file of the texture (new mip levels, same sizes and format), writes them
+   to the extract folder's `mod` folder and adds them to the mod.
+6. Mod: pick a file in "Game files" and press Add to mod. Its local copy
    (in the extract folder) is what goes into the game; change it, or point
    the entry at another file, for example an exported library. Install
    writes the mod into the game, Uninstall takes it out again. Close the
@@ -95,6 +108,7 @@ python -I tests/test_pose.py   [folder]
 python -I tests/test_writer.py [folder]
 python -I tests/test_archive.py [game folder]
 python -I tests/test_install.py [game folder]
+python -I tests/test_tex.py     [game folder]
 python -I tests/test_addon.py  <path to blender.exe>
 ```
 
@@ -114,8 +128,8 @@ Publisher, whose Blender add-on is GPL-3.0.
 
 ## Not covered yet
 
-- Textures (`.tex` = a TEXR header around a DDS; the sharpest mips are
-  `.tex0` files in `HighMip.Arch06`).
+- Textures in other formats (BC4, BC5, BC6H, BC7, R16), cube maps, texture
+  arrays, and changing a texture's size.
 - Armor and other meshes (`.mesh`, MMSH 17).
 - Animations from other sources (Mixamo FBX) onto the game's rigs.
 - Codecs the specification does not describe (AV01, CAF4, UA*/US* families):

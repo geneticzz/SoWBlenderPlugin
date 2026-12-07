@@ -76,17 +76,34 @@ Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
   a style marker; `2` is the large heading style (a line `2SOW MOD KIT WORKS`
   showed in the heading font).
 
-## Textures (.tex)
+## Textures (.tex, .tex0, .texuhd)
 
-- `"TEXR"`, u32 version 8, a short header that includes the file's own game
-  path (for example
-  `characters\modelweapons\player\1h_sword\rangersword\player_rangerswordt1_d.tex`),
-  then a plain DDS file. In that example the DDS starts at byte 120: 512 x
-  1024, 11 mip levels. The header fields between the path and the DDS are not
-  decoded yet.
-- The sharpest mip levels live apart, as `<name>.tex0` in `HighMip.Arch06`
-  (and the uhdmip archives). Likely the levels above what the `.tex` holds;
-  not checked.
+- A texture is `<name>.tex`, plus, when the game has larger levels,
+  `<name>.tex0` (HighMip archives) and `<name>.texuhd` (UHD archives). In the
+  game: 14,147 `.tex`, 9,371 `.tex0`, 1,378 `.texuhd` (and `.texa`,
+  `.texa0`, `.texauhd` for texture arrays).
+- Each file: `"TEXR"`, u32 version 8, u8 log2 width and u8 log2 height of
+  the full texture, u8, u8 full mip count, 4 bytes, u16 length and the path
+  of the largest companion (the `.tex0` or `.texuhd` when there is one,
+  otherwise the file itself), then a description of the full texture: u8 3,
+  u16 width, u16 height, u16 depth, u8 mip count, u8, u32 DXGI format, and 10
+  bytes not decoded yet. Then a plain DDS file holding the levels this file
+  has.
+- Example, Talion's ranger sword T1 diffuse: `.tex` 512 x 1024 (11 levels,
+  DDS at byte 120), `.tex0` 1024 x 2048 (3 levels); the header says the full
+  texture is 1024 x 2048. The `.tex0` starts a level above the `.tex` and
+  overlaps it.
+- Formats (every 10th `.tex`): R16 (DXGI 56, terrain) 701, BGRA8 (87) 493,
+  BC3/DXT5 (77) 113, BC1/DXT1 (71) 75, BC4, BC6H and BC7 one each. Character
+  and weapon textures are BC1 (diffuse, masks) and BC3 (normal maps).
+- Some `.tex0` do not belong to their `.tex`: the four Rhovanion swords'
+  `.tex0` are 1024 x 1024 while the `.tex` is 512 x 1024 and its header says
+  1024 x 2048. The kit treats a companion as part of a texture only when it
+  is the same image a power of two larger, in the same format, and leaves
+  the others alone. Which file the game shows then: not checked.
+- The kit exchanges level data of the same size and format and keeps both
+  headers as they are. Changing a texture's size would need the header
+  fields above rewritten; not done yet.
 
 ## Skeletons (.skel, SKEL 17)
 

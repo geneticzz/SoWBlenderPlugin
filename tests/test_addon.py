@@ -31,7 +31,8 @@ report = {
     "addon_file": sow_modkit.__file__,
     "sowkit_file": anix.__file__,
     "operators": [hasattr(bpy.ops.sow_modkit, n) for n in ("import_clip", "export_clip", "find_files", "extract_file",
-                                                            "mod_add", "mod_remove", "mod_install", "mod_uninstall")],
+                                                            "mod_add", "mod_remove", "mod_install", "mod_uninstall",
+                                                            "open_texture", "texture_to_mod")],
     "relative": [props[n].is_path_supports_blend_relative for n in paths],
     "output": props["export_path"].is_path_output,
     "warnings": [str(w.message) for w in caught],
@@ -39,9 +40,26 @@ report = {
 }
 
 # A game folder with one archive, as x64\default.archcfg lists it.
+from sowkit import bc
+import numpy as np
+
+
+def texr(width, height, mips, colour):
+    """A small BC1 texture file as the game writes them: TEXR header, DDS header, mip levels."""
+    head = b"TEXR" + struct.pack("<I", 8) + bytes([4, 4, 0, 5, 1, 0, 0, 0]) + struct.pack("<H", 4) + b"x.tx"
+    head += bytes([3]) + struct.pack("<HHH", 16, 16, 1) + bytes([5, 1]) + struct.pack("<I", 71) + bytes(10)
+    head += b"DDS " + struct.pack("<7I", 124, 0xA1007, height, width, 0, 0, mips) + bytes(44)
+    head += struct.pack("<II4s5I", 32, 4, b"DXT1", 0, 0, 0, 0, 0) + struct.pack("<5I", 0x401008, 0, 0, 0, 0)
+    image = np.zeros((height, width, 4), np.uint8)
+    image[...] = colour
+    return head + b"".join(bc.encode(71, level) for level in bc.mips(image, mips))
+
+
 game = os.path.join(work, "game")
 os.makedirs(os.path.join(game, "x64"))
-files = [("kit_base.skel", b"SKELDATA"), ("kit_clips.anix", b"ANIXDATA")]  # both in folder characters\kit
+files = [("kit_base.skel", b"SKELDATA"), ("kit_clips.anix", b"ANIXDATA"),  # all in folder characters\kit
+         ("kit_d.tex", texr(8, 8, 4, (0, 0, 255, 255))), ("kit_d.tex0", texr(16, 16, 2, (0, 0, 255, 255))),
+         ("kit_d.texuhd", texr(32, 16, 1, (0, 255, 0, 255)))]  # another aspect: a stale file to leave alone
 names = b"\0characters\\kit\0" + b"".join(n.encode() + b"\0" for n, _ in files)
 folders = struct.pack("<4I", 1, 0xFFFFFFFF, 0xFFFFFFFF, len(files))
 start = 48 + len(names) + 30 * len(files) + len(folders)
@@ -82,6 +100,29 @@ report["mod_uninstall"] = list(bpy.ops.sow_modkit.mod_uninstall())
 report["after_uninstall"] = sowgame.Game(game).read("characters\\kit\\kit_base.skel").decode()
 report["list_restored"] = open(os.path.join(game, "x64", "default.archcfg")).read() == "..\\Kit.Arch06\n"
 
+# A texture: open it (the largest level, from the .tex0), paint it red, put it into the mod, install.
+from sowkit import tex as sowtex
+s.result_index = found.index("characters\\kit\\kit_d.tex")
+report["open_texture"] = list(bpy.ops.sow_modkit.open_texture())
+image = s.texture_image
+pixels = np.empty(len(image.pixels), np.float32)
+image.pixels.foreach_get(pixels)
+report["image"] = [image.name, list(image.size), image.colorspace_settings.name, image.get("sow_texture"),
+                   os.path.isfile(bpy.path.abspath(image.filepath_raw)), [round(float(v), 3) for v in pixels[:4]]]
+pixels[:] = np.tile([1.0, 0.0, 0.0, 1.0], len(pixels) // 4)
+image.pixels.foreach_set(pixels)
+s.mod_files.clear()
+report["texture_to_mod"] = list(bpy.ops.sow_modkit.texture_to_mod())
+report["texture_mod"] = sorted(m.name for m in s.mod_files)
+bpy.ops.sow_modkit.mod_install()
+installed = sowgame.Game(game)
+report["red"] = []
+for name in ("characters\\kit\\kit_d.tex", "characters\\kit\\kit_d.tex0"):
+    t = sowtex.read(installed.read(name))
+    report["red"].append([[int(v) for v in bc.decode(71, level, max(1, t.width >> i), max(1, t.height >> i))[0, 0]]
+                          for i, level in enumerate(t.levels)])
+bpy.ops.sow_modkit.mod_uninstall()
+
 addon_utils.disable("sow_modkit", default_set=True)
 report["unregistered"] = not hasattr(bpy.types.Scene, "sow_modkit")
 print("PROBE " + json.dumps(report))
@@ -106,12 +147,15 @@ inside = os.path.normcase(os.path.join(root, "sow_modkit"))
 assert report["name"] == "SoW Mod Kit", report
 assert os.path.normcase(report["addon_file"]).startswith(inside), report
 assert os.path.normcase(report["sowkit_file"]).startswith(inside), report  # its own copy, not the repo's
-assert report["operators"] == [True] * 8, report
+assert report["operators"] == [True] * 10, report
 assert report["relative"] == [True, True, True, True] and report["output"] and not report["warnings"], report
-assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation", "Mod"], report
+assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation", "Textures", "Mod"], report
 assert report["find"] == ["FINISHED"], report
 assert sorted(report["results"]) == [["characters\\kit\\kit_base.skel", "Kit.Arch06"],
-                                     ["characters\\kit\\kit_clips.anix", "Kit.Arch06"]], report
+                                     ["characters\\kit\\kit_clips.anix", "Kit.Arch06"],
+                                     ["characters\\kit\\kit_d.tex", "Kit.Arch06"],
+                                     ["characters\\kit\\kit_d.tex0", "Kit.Arch06"],
+                                     ["characters\\kit\\kit_d.texuhd", "Kit.Arch06"]], report
 assert report["skeleton_path"] == ["kit_base.skel", "SKELDATA"], report  # extracted and put where it is used
 assert report["library_path"] == ["kit_clips.anix", "ANIXDATA"], report
 assert report["mod_add"] == ["FINISHED"] and report["mod_files"] == [["characters\\kit\\kit_base.skel",
@@ -119,5 +163,10 @@ assert report["mod_add"] == ["FINISHED"] and report["mod_files"] == [["character
 assert report["mod_install"] == ["FINISHED"] and report["after_install"] == "MODDED", report  # ours wins
 assert report["mod_uninstall"] == ["FINISHED"] and report["after_uninstall"] == "SKELDATA", report
 assert report["list_restored"], report
+assert report["open_texture"] == ["FINISHED"], report
+assert report["image"] == ["kit_d", [16, 16], "sRGB", "characters\\kit\\kit_d.tex", True, [0.0, 0.0, 1.0, 1.0]], report
+assert report["texture_to_mod"] == ["FINISHED"], report
+assert report["texture_mod"] == ["characters\\kit\\kit_d.tex", "characters\\kit\\kit_d.tex0"], report
+assert report["red"] == [[[255, 0, 0, 255]] * 4, [[255, 0, 0, 255]] * 2], report  # every level of both files
 assert report["unregistered"], report
 print("addon: ok (registered in Blender)")
