@@ -54,8 +54,9 @@ Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
   to `g_ArchCfgLocations` (0x2A55CB8), so the list order is kept. The file's
   own comment says the search runs from the bottom up: the last archive that
   holds a name wins. Armor mods install by adding their archive at the bottom.
-  The kit reads files the same way. Checked in the game: not yet (the kit's
-  install step will test it).
+  The kit reads files the same way. Checked in the game (December 2026): an
+  archive written by the kit and listed on the last line replaces the game's
+  own file (a changed credits file showed up in the game's credits).
 - The list also names the loose folder `..\Game` (cinematics, interface,
   sound live there as plain files).
 - How the kit installs a mod: its files go into `SoWModKit.Arch06` in the
@@ -67,6 +68,13 @@ Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
   (`ArchCfg_GetPath`, 0x1196FE0). `-arch <file>` mounts one more archive
   before the list is read (`FileSys_Init`, 0x119717C). Where `-arch` ranks
   against the list: not checked.
+
+## Credits (.cred)
+
+- `interface\bundles\credits\credits_1.cred` and `credits_2.cred`: UTF-16 LE
+  text with a byte order mark, CRLF lines. A digit at the start of a line is
+  a style marker; `2` is the large heading style (a line `2SOW MOD KIT WORKS`
+  showed in the heading font).
 
 ## Textures (.tex)
 

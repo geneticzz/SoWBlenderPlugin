@@ -114,9 +114,6 @@ Publisher, whose Blender add-on is GPL-3.0.
 
 ## Not covered yet
 
-- Proof in the game that an installed mod replaces the game's files (the
-  tests show the archive and list are right; the first in-game check is
-  pending).
 - Textures (`.tex` = a TEXR header around a DDS; the sharpest mips are
   `.tex0` files in `HighMip.Arch06`).
 - Armor and other meshes (`.mesh`, MMSH 17).
