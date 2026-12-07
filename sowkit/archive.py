@@ -104,11 +104,14 @@ def _clean(path):
 
 
 def _chunks(data):
-    """The game's chunk run, every chunk kept as is (stored == raw), which the game reads like its own."""
+    """The game's chunk run, every chunk kept as is (stored == raw), which the game reads like its own.
+    The game skips (-pos) & 3 padding bytes after every chunk, the last one too (ArchiveChunk_Read
+    0x11DC664); a file that ends without it makes the game read past it and hang while loading."""
     out = bytearray()
     for at in range(0, len(data), _CHUNK):
         piece = data[at:at + _CHUNK]
-        out += bytes(-len(out) % 4) + struct.pack("<II", len(piece), len(piece)) + piece
+        out += struct.pack("<II", len(piece), len(piece)) + piece
+        out += bytes(-len(out) % 4)
     return bytes(out)
 
 

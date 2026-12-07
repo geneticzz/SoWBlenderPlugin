@@ -23,6 +23,27 @@ def layout(path):
     return [(text(n), c, s, k) for n, c, s, k in table], [e.path for e in archive.entries(path)]
 
 
+def padded_to_the_end(path, limit=None):
+    """How the game reads a file (ArchiveChunk_Read): (-pos) & 3 padding after every chunk, the last one too.
+    Returns the paths whose stored size does not end exactly there (the game would read past them and hang)."""
+    wrong = []
+    with open(path, "rb") as f:
+        for e in archive.entries(path)[:limit]:
+            if e.stored == e.size:
+                continue
+            f.seek(e.offset)
+            blob = f.read(e.stored)
+            at = total = 0
+            while total < e.size:
+                stored, raw = struct.unpack_from("<II", blob, at)
+                total += raw
+                at += 8 + stored
+                at += -at & 3
+            if at != e.stored:
+                wrong.append(e.path)
+    return wrong
+
+
 big = bytes(range(256)) * 700  # 179,200 bytes: three 64 KiB chunks
 files = {"characters\\b\\Zed.tex": b"z", "characters\\b\\alpha.tex": b"a", "characters\\a\\x.skel": big,
          "top.txt": b"top", "anims\\b\\x.skel": b"other", "empty.bin": b""}
@@ -44,6 +65,7 @@ with tempfile.TemporaryDirectory() as root:
         f.seek(entries["characters\\a\\x.skel"].offset)
         first = struct.unpack("<II", f.read(8))
     assert first == (65536, 65536) and entries["characters\\a\\x.skel"].flags == 9  # kept as is, like the game's
+    assert padded_to_the_end(out) == [], padded_to_the_end(out)  # "top.txt": its chunk ends at 11, padded to 12
     # The game lists folders sorted with their trailing separator ("dlc4\" before "dlc\", '4' < '\'), but
     # links each folder's children in plain name order (first child "dlc", whose next sibling is "dlc4").
     archive.write(out, {"bundles\\dlc\\a.bndl": b"1", "bundles\\dlc4\\b.bndl": b"2"})
@@ -85,6 +107,8 @@ folder = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("SOW_GAME", "")
 if folder and os.path.isfile(os.path.join(folder, "x64", "default.archcfg")):
     checked = 0
     archives = game.Game(folder).archives
+    for name in ("Patch_13.Arch06", "HighMip.Arch06"):  # the game's own files follow the padding rule
+        assert padded_to_the_end(os.path.join(folder, name), 2000) == [], name
     with tempfile.TemporaryDirectory() as root:
         for real in archives:
             want_folders, want_paths = layout(real)

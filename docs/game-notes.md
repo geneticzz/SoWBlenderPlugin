@@ -19,8 +19,12 @@ shows them). Other builds (GOG, later patches) move them.
   data.
 - A file whose stored size equals its size is kept as is. Otherwise its data
   is a run of chunks `{u32 stored, u32 raw, data}`. A chunk is Oodle-compressed
-  when stored < raw, kept as is when stored == raw. Chunk headers start on a
-  4-byte boundary, with filler bytes between chunks.
+  when stored < raw, kept as is when stored == raw. After every chunk, the
+  last one too, come `(-pos) & 3` zero bytes (pos counted from the start of
+  the file's data), and the stored size includes them. `ArchiveChunk_Read`
+  (0x11DC664) reads them; if a file ends without the last padding, the
+  game's stream read (`ArchiveStream_Read`, 0x11DC940) spins forever and the
+  loading screen never ends. Every game file follows this rule.
 - In the game's archives every file is chunked (all 479,087 records have the
   u8 set to 1 and flags 9). Chunks hold 64 KiB of the file each. Most are
   Oodle Kraken (they start with `8C 06`); some are kept as is, stored ==
@@ -197,6 +201,11 @@ game's files):
 | 0x11972C8 | ArchCfg_MountInLocations | mounts a name in every location, in list order |
 | 0xC34960 | ArchCfg_PrioritySlot | priority slot for a location index |
 | 0x2A55CB8 | g_ArchCfgLocations | the location vector |
+| 0x11DC5E4 | ArchiveFile_ReadChunks | reads an archived file chunk by chunk |
+| 0x11DC664 | ArchiveChunk_Read | one chunk: header, Oodle or plain copy, padding |
+| 0x11DC940 | ArchiveStream_Read | copies bytes from the file stream; spins past the end |
+| 0x1D938B0 | pOodleLZ_Decompress | the Oodle function the game loads at start |
+| 0x819104 | Fatal_Crash | retail assert: crashes on purpose |
 | 0x65F6BC | AnimBank_Build | builds a character's animation bank from its skeleton |
 | 0x57F394 | AnimBank_AddPacks | one 56-byte record per library (path +32, flag +48) |
 | 0x260548 | AnimBank_FindClip | finds a clip by name hash in a bank |
