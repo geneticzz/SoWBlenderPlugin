@@ -19,6 +19,8 @@ Entry = namedtuple("Entry", "name path offset stored size flags")
 _HEADER = struct.Struct("<4s5I24x")
 _RECORD = struct.Struct("<IQQQBB")
 _FOLDER = struct.Struct("<4I")
+_CHUNK = 0x10000  # the game cuts files into 64 KiB chunks
+_NONE = 0xFFFFFFFF
 _oodle = {}
 
 
@@ -93,3 +95,89 @@ def read(path, entry, oodle=None):
             out += chunk
     _need(len(out) == entry.size, "size mismatch in " + entry.name)
     return bytes(out)
+
+
+def _clean(path):
+    parts = path.replace("/", "\\").split("\\")
+    _need(all(part not in ("", ".", "..") for part in parts), "bad file path %r" % path)
+    return "\\".join(parts)
+
+
+def _chunks(data):
+    """The game's chunk run, every chunk kept as is (stored == raw), which the game reads like its own."""
+    out = bytearray()
+    for at in range(0, len(data), _CHUNK):
+        piece = data[at:at + _CHUNK]
+        out += bytes(-len(out) % 4) + struct.pack("<II", len(piece), len(piece)) + piece
+    return bytes(out)
+
+
+def write(path, files):
+    """Writes {game path: bytes} as an archive laid out like the game's: folders depth first with each
+    folder's children sorted, files sorted inside their folder, names compared without case."""
+    paths = {}
+    for name, data in files.items():
+        clean = _clean(name)
+        _need(clean.lower() not in paths, "file path given twice: " + clean)
+        paths[clean.lower()] = (clean, bytes(data))
+    shown = {"": ""}  # folder key (lower case) -> folder path as first given
+    children = {"": set()}
+    held = {"": []}
+    for key, (clean, _) in paths.items():
+        folder = key.rpartition("\\")[0]
+        held.setdefault(folder, []).append(key)
+        while folder not in shown:  # a new folder: link it and every new parent up to a known one
+            shown[folder] = clean[:len(folder)]
+            parent = folder.rpartition("\\")[0]
+            children.setdefault(folder, set())
+            children.setdefault(parent, set()).add(folder)
+            held.setdefault(folder, [])
+            folder = parent
+
+    def sort(folders):
+        # The game lists folders sorted with their separator ("dlc4\" before "dlc\") but links children
+        # (first child, next sibling) in plain name order ("dlc" before "dlc4").
+        return sorted(folders, key=lambda folder: folder + "\\")
+
+    order = []
+
+    def visit(folder):
+        order.append(folder)
+        for child in sort(children[folder]):
+            visit(child)
+
+    visit("")
+    index = {folder: i for i, folder in enumerate(order)}
+
+    names, offsets = bytearray(b"\0"), {"": 0}
+
+    def name_at(text):
+        if text not in offsets:
+            offsets[text] = len(names)
+            names.extend(text.encode("utf-8") + b"\0")
+        return offsets[text]
+
+    folder_table = bytearray()
+    ordered = []
+    for folder in order:
+        kids = sorted(children[folder])
+        parent = folder.rpartition("\\")[0]
+        siblings = sorted(children[parent]) if folder else []
+        after = siblings.index(folder) + 1 if folder else 0
+        folder_table += _FOLDER.pack(name_at(shown[folder]), index[kids[0]] if kids else _NONE,
+                                     index[siblings[after]] if after < len(siblings) else _NONE, len(held[folder]))
+        ordered += sorted(held[folder], key=lambda key: key.rpartition("\\")[2])
+    blobs = [_chunks(paths[key][1]) for key in ordered]
+    file_names = [name_at(paths[key][0].rpartition("\\")[2]) for key in ordered]
+    at = _HEADER.size + len(names) + _RECORD.size * len(ordered) + len(folder_table)
+    table = bytearray()
+    for key, blob, name_offset in zip(ordered, blobs, file_names):
+        table += _RECORD.pack(name_offset, at, len(blob), len(paths[key][1]), 1, 9)
+        at += len(blob)
+    with open(path, "wb") as f:
+        f.write(_HEADER.pack(b"LTAR", 4, len(names), len(order), len(ordered), 1))
+        f.write(names)
+        f.write(table)
+        f.write(folder_table)
+        for blob in blobs:
+            f.write(blob)

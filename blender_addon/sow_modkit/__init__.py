@@ -55,12 +55,17 @@ class SowKitPreferences(bpy.types.AddonPreferences):
         self.layout.prop(self, "game_folder")
 
 
-def _game(context):
-    """The game's file index, built once per game folder and rebuilt when default.archcfg changes."""
-    from sowkit import game
+def _root(context):
     root = bpy.path.abspath(context.preferences.addons[__name__].preferences.game_folder)
     if not root:
         raise ValueError("set the game folder first")
+    return root
+
+
+def _game(context):
+    """The game's file index, built once per game folder and rebuilt when default.archcfg changes."""
+    from sowkit import game
+    root = _root(context)
     stamp = os.path.getmtime(os.path.join(root, "x64", "default.archcfg"))
     cached = _games.get(root)
     if not cached or cached[0] != stamp:
@@ -68,8 +73,29 @@ def _game(context):
     return _games[root][1]
 
 
+def _extract(context, path, keep=False):
+    """Copies a game file into the extract folder under its base name and returns the local path.
+    keep: leave a local copy that is already there (it may hold the user's changes)."""
+    s = context.scene.sow_modkit
+    if s.work_folder.startswith("//") and not bpy.data.filepath:
+        raise ValueError("save the .blend first, or choose a folder to extract to")
+    folder = bpy.path.abspath(s.work_folder)
+    target = os.path.join(folder, os.path.basename(path.replace("\\", "/")))  # never a path out of the folder
+    if not (keep and os.path.isfile(target)):
+        data = _game(context).read(path)
+        os.makedirs(folder, exist_ok=True)
+        with open(target, "wb") as f:
+            f.write(data)
+    return target
+
+
 class SowKitFile(bpy.types.PropertyGroup):
     archive: bpy.props.StringProperty()
+
+
+class SowKitModFile(bpy.types.PropertyGroup):
+    source: bpy.props.StringProperty(name="Local file", subtype="FILE_PATH", options=_RELATIVE,
+                                     description="The file that goes into the game in place of this game path")
 
 
 class SowKitSettings(bpy.types.PropertyGroup):
@@ -88,6 +114,8 @@ class SowKitSettings(bpy.types.PropertyGroup):
     result_index: bpy.props.IntProperty()
     work_folder: bpy.props.StringProperty(name="Extract to", subtype="DIR_PATH", default="//sow_game_files/",
                                           options=_RELATIVE)
+    mod_files: bpy.props.CollectionProperty(type=SowKitModFile)
+    mod_index: bpy.props.IntProperty()
 
 
 def _armature(context):
@@ -188,24 +216,105 @@ class SOWKIT_OT_extract_file(bpy.types.Operator):
     def execute(self, context):
         s = context.scene.sow_modkit
         path = s.results[s.result_index].name
-        name = os.path.basename(path.replace("\\", "/"))  # saved by base name: never a path out of the folder
-        if s.work_folder.startswith("//") and not bpy.data.filepath:
-            self.report({"ERROR"}, "Save the .blend first, or choose a folder to extract to")
-            return {"CANCELLED"}
-        folder = bpy.path.abspath(s.work_folder)
-        target = os.path.join(folder, name)
         try:
-            data = _game(context).read(path)
-            os.makedirs(folder, exist_ok=True)
-            with open(target, "wb") as f:
-                f.write(data)
+            target = _extract(context, path)
         except (OSError, ValueError, KeyError) as error:
-            self.report({"ERROR"}, "%s: %s" % (name, error))
+            self.report({"ERROR"}, "%s: %s" % (path, error))
             return {"CANCELLED"}
-        field = {".skel": "skeleton_path", ".anix": "library_path"}.get(os.path.splitext(name)[1].lower())
+        field = {".skel": "skeleton_path", ".anix": "library_path"}.get(os.path.splitext(target)[1].lower())
         if field:
             setattr(s, field, target)
-        self.report({"INFO"}, "%s: %d bytes to %s" % (name, len(data), folder))
+        self.report({"INFO"}, "%s: %d bytes" % (target, os.path.getsize(target)))
+        return {"FINISHED"}
+
+
+class SOWKIT_OT_mod_add(bpy.types.Operator):
+    bl_idname = "sow_modkit.mod_add"
+    bl_label = "Add to mod"
+    bl_description = "Put the chosen game file into the mod as a local copy you can change (extracted if needed)"
+
+    @classmethod
+    def poll(cls, context):
+        s = context.scene.sow_modkit
+        return 0 <= s.result_index < len(s.results)
+
+    def execute(self, context):
+        s = context.scene.sow_modkit
+        path = s.results[s.result_index].name
+        if any(item.name.lower() == path.lower() for item in s.mod_files):
+            self.report({"INFO"}, "%s is in the mod already" % path)
+            return {"FINISHED"}
+        try:
+            target = _extract(context, path, keep=True)
+        except (OSError, ValueError, KeyError) as error:
+            self.report({"ERROR"}, "%s: %s" % (path, error))
+            return {"CANCELLED"}
+        item = s.mod_files.add()
+        item.name = path
+        item.source = target
+        s.mod_index = len(s.mod_files) - 1
+        return {"FINISHED"}
+
+
+class SOWKIT_OT_mod_remove(bpy.types.Operator):
+    bl_idname = "sow_modkit.mod_remove"
+    bl_label = "Remove"
+    bl_description = "Take the chosen file out of the mod (the local copy stays on disk)"
+
+    @classmethod
+    def poll(cls, context):
+        s = context.scene.sow_modkit
+        return 0 <= s.mod_index < len(s.mod_files)
+
+    def execute(self, context):
+        s = context.scene.sow_modkit
+        s.mod_files.remove(s.mod_index)
+        s.mod_index = min(s.mod_index, len(s.mod_files) - 1)
+        return {"FINISHED"}
+
+
+def _close_the_game(error):
+    return " (close the game first)" if isinstance(error, PermissionError) else ""
+
+
+class SOWKIT_OT_mod_install(bpy.types.Operator):
+    bl_idname = "sow_modkit.mod_install"
+    bl_label = "Install"
+    bl_description = ("Write the mod's files into SoWModKit.Arch06 in the game folder and list it last in "
+                      "x64\\default.archcfg (the list is backed up the first time)")
+
+    @classmethod
+    def poll(cls, context):
+        return len(context.scene.sow_modkit.mod_files) > 0
+
+    def execute(self, context):
+        from sowkit import install
+        files = {}
+        try:
+            for item in context.scene.sow_modkit.mod_files:
+                with open(bpy.path.abspath(item.source), "rb") as f:
+                    files[item.name] = f.read()
+            install.install(_root(context), files)
+        except (OSError, ValueError) as error:
+            self.report({"ERROR"}, "Install: %s%s" % (error, _close_the_game(error)))
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Installed %d files into %s" % (len(files), install.ARCHIVE))
+        return {"FINISHED"}
+
+
+class SOWKIT_OT_mod_uninstall(bpy.types.Operator):
+    bl_idname = "sow_modkit.mod_uninstall"
+    bl_label = "Uninstall"
+    bl_description = "Take the mod's line out of x64\\default.archcfg and remove SoWModKit.Arch06"
+
+    def execute(self, context):
+        from sowkit import install
+        try:
+            install.uninstall(_root(context))
+        except (OSError, ValueError) as error:
+            self.report({"ERROR"}, "Uninstall: %s%s" % (error, _close_the_game(error)))
+            return {"CANCELLED"}
+        self.report({"INFO"}, "Uninstalled")
         return {"FINISHED"}
 
 
@@ -214,6 +323,13 @@ class SOWKIT_UL_files(bpy.types.UIList):
         row = layout.row()
         row.label(text=item.name)
         row.label(text=item.archive)
+
+
+class SOWKIT_UL_mod(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        row = layout.row()
+        row.label(text=item.name)
+        row.prop(item, "source", text="")
 
 
 class SOWKIT_PT_main(bpy.types.Panel):
@@ -270,9 +386,35 @@ class SOWKIT_PT_animation(bpy.types.Panel):
         box.operator("sow_modkit.export_clip")
 
 
-_classes = (SowKitPreferences, SowKitFile, SowKitSettings, SOWKIT_OT_import_clip, SOWKIT_OT_export_clip,
-            SOWKIT_OT_find_files, SOWKIT_OT_extract_file, SOWKIT_UL_files, SOWKIT_PT_main, SOWKIT_PT_files,
-            SOWKIT_PT_animation)
+class SOWKIT_PT_mod(bpy.types.Panel):
+    bl_label = "Mod"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "SoW Mod Kit"
+    bl_parent_id = "SOWKIT_PT_main"
+
+    def draw(self, context):
+        from sowkit import install
+        s = context.scene.sow_modkit
+        layout = self.layout
+        layout.template_list("SOWKIT_UL_mod", "", s, "mod_files", s, "mod_index", rows=4)
+        row = layout.row(align=True)
+        row.operator("sow_modkit.mod_add", icon="ADD")
+        row.operator("sow_modkit.mod_remove", icon="REMOVE")
+        row = layout.row(align=True)
+        row.operator("sow_modkit.mod_install", icon="CHECKMARK")
+        row.operator("sow_modkit.mod_uninstall", icon="X")
+        try:
+            state = "Installed in the game" if install.installed(_root(context)) else "Not installed"
+        except (OSError, ValueError):
+            state = "Set the game folder (Game files)"
+        layout.label(text=state, icon="INFO")
+
+
+_classes = (SowKitPreferences, SowKitFile, SowKitModFile, SowKitSettings, SOWKIT_OT_import_clip,
+            SOWKIT_OT_export_clip, SOWKIT_OT_find_files, SOWKIT_OT_extract_file, SOWKIT_OT_mod_add,
+            SOWKIT_OT_mod_remove, SOWKIT_OT_mod_install, SOWKIT_OT_mod_uninstall, SOWKIT_UL_files, SOWKIT_UL_mod,
+            SOWKIT_PT_main, SOWKIT_PT_files, SOWKIT_PT_animation, SOWKIT_PT_mod)
 
 
 def register():

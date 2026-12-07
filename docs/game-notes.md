@@ -21,9 +21,19 @@ shows them). Other builds (GOG, later patches) move them.
   is a run of chunks `{u32 stored, u32 raw, data}`. A chunk is Oodle-compressed
   when stored < raw, kept as is when stored == raw. Chunk headers start on a
   4-byte boundary, with filler bytes between chunks.
+- In the game's archives every file is chunked (all 479,087 records have the
+  u8 set to 1 and flags 9). Chunks hold 64 KiB of the file each. Most are
+  Oodle Kraken (they start with `8C 06`); some are kept as is, stored ==
+  raw (sampled: 1,262 of 63,809 chunks). So the game reads chunks that are
+  not compressed, and our writer keeps every chunk as is.
 - Oodle comes with the game: `x64\oo2core_5_win64.dll`,
-  `OodleLZ_Decompress`. Writing an archive needs no compressor, since stored
-  files are allowed.
+  `OodleLZ_Decompress`. Writing an archive needs no compressor.
+- Order, as the game writes it: the folder table is depth first, sorted by
+  folder path *with* its trailing separator (`bundles\dlc4\` before
+  `bundles\dlc\`, since `4` < `\`), but each folder's first-child and
+  next-sibling links follow plain name order (`dlc`, then `dlc4`). Files are
+  sorted by name inside their folder. Our writer rebuilds the folder table
+  and file order of all 69 game archives exactly.
 - A file's path is its folder's path plus its base name, for example
   `characters\modelcharacters\player\base\player_base.skel`. Base names are
   not unique: 43,493 of them occur in more than one folder (mostly world
@@ -48,6 +58,11 @@ Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
   install step will test it).
 - The list also names the loose folder `..\Game` (cinematics, interface,
   sound live there as plain files).
+- How the kit installs a mod: its files go into `SoWModKit.Arch06` in the
+  game folder, and the line `..\SoWModKit.Arch06` goes at the very bottom of
+  the list. The list is copied to `default.archcfg.modkit-backup` the first
+  time. Uninstall takes the line out and deletes the archive. A game update
+  that rewrites the list drops the line (the mod is then simply off).
 - Command line: `-archcfg <file>` replaces `default.archcfg`
   (`ArchCfg_GetPath`, 0x1196FE0). `-arch <file>` mounts one more archive
   before the list is read (`FileSys_Init`, 0x119717C). Where `-arch` ranks

@@ -30,7 +30,8 @@ report = {
     "name": sow_modkit.bl_info["name"],
     "addon_file": sow_modkit.__file__,
     "sowkit_file": anix.__file__,
-    "operators": [hasattr(bpy.ops.sow_modkit, n) for n in ("import_clip", "export_clip", "find_files", "extract_file")],
+    "operators": [hasattr(bpy.ops.sow_modkit, n) for n in ("import_clip", "export_clip", "find_files", "extract_file",
+                                                            "mod_add", "mod_remove", "mod_install", "mod_uninstall")],
     "relative": [props[n].is_path_supports_blend_relative for n in paths],
     "output": props["export_path"].is_path_output,
     "warnings": [str(w.message) for w in caught],
@@ -68,6 +69,19 @@ for name, field in (("characters\\kit\\kit_base.skel", "skeleton_path"),
     target = bpy.path.abspath(getattr(s, field))
     report[field] = [os.path.basename(target), open(target, "rb").read().decode()]
 
+# A mod: add the skeleton, change the local copy, install, read it back through the game's archive list.
+from sowkit import game as sowgame
+s.result_index = found.index("characters\\kit\\kit_base.skel")
+report["mod_add"] = list(bpy.ops.sow_modkit.mod_add())
+report["mod_files"] = [(m.name, os.path.basename(bpy.path.abspath(m.source))) for m in s.mod_files]
+with open(bpy.path.abspath(s.mod_files[0].source), "wb") as f:
+    f.write(b"MODDED")
+report["mod_install"] = list(bpy.ops.sow_modkit.mod_install())
+report["after_install"] = sowgame.Game(game).read("characters\\kit\\kit_base.skel").decode()
+report["mod_uninstall"] = list(bpy.ops.sow_modkit.mod_uninstall())
+report["after_uninstall"] = sowgame.Game(game).read("characters\\kit\\kit_base.skel").decode()
+report["list_restored"] = open(os.path.join(game, "x64", "default.archcfg")).read() == "..\\Kit.Arch06\n"
+
 addon_utils.disable("sow_modkit", default_set=True)
 report["unregistered"] = not hasattr(bpy.types.Scene, "sow_modkit")
 print("PROBE " + json.dumps(report))
@@ -92,13 +106,18 @@ inside = os.path.normcase(os.path.join(root, "sow_modkit"))
 assert report["name"] == "SoW Mod Kit", report
 assert os.path.normcase(report["addon_file"]).startswith(inside), report
 assert os.path.normcase(report["sowkit_file"]).startswith(inside), report  # its own copy, not the repo's
-assert report["operators"] == [True, True, True, True], report
+assert report["operators"] == [True] * 8, report
 assert report["relative"] == [True, True, True, True] and report["output"] and not report["warnings"], report
-assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation"], report
+assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation", "Mod"], report
 assert report["find"] == ["FINISHED"], report
 assert sorted(report["results"]) == [["characters\\kit\\kit_base.skel", "Kit.Arch06"],
                                      ["characters\\kit\\kit_clips.anix", "Kit.Arch06"]], report
 assert report["skeleton_path"] == ["kit_base.skel", "SKELDATA"], report  # extracted and put where it is used
 assert report["library_path"] == ["kit_clips.anix", "ANIXDATA"], report
+assert report["mod_add"] == ["FINISHED"] and report["mod_files"] == [["characters\\kit\\kit_base.skel",
+                                                                      "kit_base.skel"]], report
+assert report["mod_install"] == ["FINISHED"] and report["after_install"] == "MODDED", report  # ours wins
+assert report["mod_uninstall"] == ["FINISHED"] and report["after_uninstall"] == "SKELDATA", report
+assert report["list_restored"], report
 assert report["unregistered"], report
 print("addon: ok (registered in Blender)")

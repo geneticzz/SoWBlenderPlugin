@@ -1,11 +1,11 @@
 # SoW Mod Kit: Shadow of War game files in Blender
 
 One Blender add-on for modding Shadow of War, with the same code usable from
-the command line. Today it finds and extracts any of the game's files, and it
-covers animations: it reads and writes the game's animation libraries
-(`.anix`, ANIX version 44) and skeletons (`.skel`, SKEL 17), and moves clips
-between them and Blender. Armor, textures and
-installing a mod into the game come next (see "Not covered yet").
+the command line. Today it finds and extracts any of the game's files, puts
+changed files back into the game as a mod, and covers animations: it reads
+and writes the game's animation libraries (`.anix`, ANIX version 44) and
+skeletons (`.skel`, SKEL 17), and moves clips between them and Blender.
+Armor and textures come next (see "Not covered yet").
 
 The animation code is our own, written from the community format
 specification at https://github.com/LordMonstey/sow-anix-format (spec text
@@ -19,7 +19,11 @@ addresses) is in [docs/game-notes.md](docs/game-notes.md).
 
 - `sowkit/archive.py` reads the game's archives (`.arch06`, LTAR 4): the
   file list and the files, unpacking compressed chunks with the game's own
-  Oodle library (`x64\oo2core_5_win64.dll`).
+  Oodle library (`x64\oo2core_5_win64.dll`). It also writes archives laid
+  out exactly like the game's.
+- `sowkit/install.py` installs a mod: one archive, `SoWModKit.Arch06`, in the
+  game folder, listed last in `x64\default.archcfg` so its files win over
+  the game's. The list is backed up the first time; uninstall undoes both.
 - `sowkit/game.py` indexes every archive `x64\default.archcfg` lists. The
   game searches that list from the bottom up, so for a path found in several
   archives the last one listed wins; that is the copy the kit uses.
@@ -70,6 +74,12 @@ the `.mesh` without its `.skel`, then name the bones from the `.skel`).
    the library will be listed under and the file to write, then Export
    library. It takes the scene frame range of the selected rig.
 
+5. Mod: pick a file in "Game files" and press Add to mod. Its local copy
+   (in the extract folder) is what goes into the game; change it, or point
+   the entry at another file, for example an exported library. Install
+   writes the mod into the game, Uninstall takes it out again. Close the
+   game before either.
+
 A paired move is two clips in one space: the victim's root (`Null`) at the
 origin, the attacker's placed against it. Import or animate both rigs at the
 world origin. The victim dies on the attacker's `APPLYDAMAGE` event.
@@ -84,14 +94,18 @@ python -I tests/test_anix.py   [folder]
 python -I tests/test_pose.py   [folder]
 python -I tests/test_writer.py [folder]
 python -I tests/test_archive.py [game folder]
+python -I tests/test_install.py [game folder]
 python -I tests/test_addon.py  <path to blender.exe>
 ```
 
 The first four check synthetic files, and the game's own files when the
 folder holds them (`player_base.skel`, `orc_base.skel`,
-`pl_sync_chordkill_front.anix`, ...). `test_addon.py` builds the add-on ZIP
+`pl_sync_chordkill_front.anix`, ...). `test_archive.py` and
+`test_install.py` read the game's archives when given the game folder
+(`test_install.py` rebuilds all of them in a temporary folder and compares
+the layout); they never write into it. `test_addon.py` builds the add-on ZIP
 and registers it in a background Blender, apart from any Blender you have
-open.
+open, and runs find, extract and install on a small fake game folder.
 
 ## License
 
@@ -100,8 +114,9 @@ Publisher, whose Blender add-on is GPL-3.0.
 
 ## Not covered yet
 
-- Installing a mod into the game (our own archive listed in
-  `x64\default.archcfg`).
+- Proof in the game that an installed mod replaces the game's files (the
+  tests show the archive and list are right; the first in-game check is
+  pending).
 - Textures (`.tex` = a TEXR header around a DDS; the sharpest mips are
   `.tex0` files in `HighMip.Arch06`).
 - Armor and other meshes (`.mesh`, MMSH 17).
