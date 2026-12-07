@@ -11,6 +11,10 @@ The animation code is our own, written from the community format
 specification at https://github.com/LordMonstey/sow-anix-format (spec text
 CC BY 4.0).
 
+What we learned about the game's files and code (archive list rules, where
+the game's files differ from the specification, paired moves, function
+addresses) is in [docs/game-notes.md](docs/game-notes.md).
+
 ## Parts
 
 - `sowkit/archive.py` reads the game's archives (`.arch06`, LTAR 4): the

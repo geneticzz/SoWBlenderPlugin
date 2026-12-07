@@ -1,0 +1,157 @@
+# Notes on the game's files and code
+
+What we found while building the kit, so nobody has to find it twice. Facts
+marked "not checked" or "likely" are open. Function addresses are for the
+Steam build of December 2026, image base 0 (as an IDA database rebased to 0
+shows them). Other builds (GOG, later patches) move them.
+
+## Archives (.arch06, LTAR 4)
+
+- Header 48 bytes: `"LTAR"`, u32 version 4, u32 name table size, u32 folder
+  count, u32 file count, u32, 24 bytes. Then the name table (zero-ended base
+  names, no folders), then one 30-byte record per file: u32 name offset,
+  u64 data offset, u64 stored size, u64 size, u8, u8 flags.
+- A file whose stored size equals its size is kept as is. Otherwise its data
+  is a run of chunks `{u32 stored, u32 raw, data}`. A chunk is Oodle-compressed
+  when stored < raw, kept as is when stored == raw. Chunk headers start on a
+  4-byte boundary, with filler bytes between chunks.
+- Oodle comes with the game: `x64\oo2core_5_win64.dll`,
+  `OodleLZ_Decompress`. Writing an archive needs no compressor, since stored
+  files are allowed.
+- File names are base names only, so the same name in two archives means the
+  same game file.
+- Every patch archive has an `_LC` twin listed right after it, with nearly
+  the same files (Patch_DLC4: 2,643 shared names, 2,640 the same size).
+- 69 archives, 479,087 records, 87,533 distinct names. Reading every file
+  table takes about 0.25 s, so the kit keeps no cache.
+
+## The archive list (x64\default.archcfg)
+
+Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
+
+- One entry per line (CR, LF or CRLF). A line starting with `;` is a
+  comment. Lines are not trimmed: a trailing space becomes part of the path.
+  At most 1023 characters per line.
+- Each entry becomes a location (`ArchCfg_AddLocation`, 0x1197464) appended
+  to `g_ArchCfgLocations` (0x2A55CB8), so the list order is kept. The file's
+  own comment says the search runs from the bottom up: the last archive that
+  holds a name wins. Armor mods install by adding their archive at the bottom.
+  The kit reads files the same way. Checked in the game: not yet (the kit's
+  install step will test it).
+- The list also names the loose folder `..\Game` (cinematics, interface,
+  sound live there as plain files).
+- Command line: `-archcfg <file>` replaces `default.archcfg`
+  (`ArchCfg_GetPath`, 0x1196FE0). `-arch <file>` mounts one more archive
+  before the list is read (`FileSys_Init`, 0x119717C). Where `-arch` ranks
+  against the list: not checked.
+
+## Textures (.tex)
+
+- `"TEXR"`, u32 version 8, a short header that includes the file's own game
+  path (for example
+  `characters\modelweapons\player\1h_sword\rangersword\player_rangerswordt1_d.tex`),
+  then a plain DDS file. In that example the DDS starts at byte 120: 512 x
+  1024, 11 mip levels. The header fields between the path and the DDS are not
+  decoded yet.
+- The sharpest mip levels live apart, as `<name>.tex0` in `HighMip.Arch06`
+  (and the uhdmip archives). Likely the levels above what the `.tex` holds;
+  not checked.
+
+## Skeletons (.skel, SKEL 17)
+
+- 96-byte header (`<4s17I6f>`: [3] string table size, [7] library count,
+  [8] table count, [10] bone count, six floats of bounds), [8] tables of
+  `{u32 n, n x 14 bytes}`, the marker `0xDCDCFF00`, the strings (bone names
+  and `.anix` paths), then 37-byte bones in depth-first order: u32 name
+  offset, u8 active, 3 floats translation, 4 floats rotation (x y z w), u32
+  child count.
+- The bind pose is global (model space), not relative to the parent.
+- The `.anix` paths are the animation libraries the skeleton may play.
+  `player_base.skel` lists 2,768, `orc_base.skel` 3,363. The game builds a
+  character's animation bank from this list once (`AnimBank_Build`,
+  0x65F6BC, through `AnimBank_AddPacks`, 0x57F394) and refuses to add packs
+  later. A new library therefore has to be in the list (or added while the
+  bank is built).
+- Monstey Mesh Publisher rejects `player_body_talion.skel` and
+  `player_base.skel` against Talion's mesh: its bind check allows 2e-5, the
+  files differ by 7e-5 (one finger) and 0.0007 cm. Rounding noise; import the
+  mesh without the `.skel` and name the bones from it afterwards.
+
+## Animations (.anix, ANIX 44)
+
+The public specification (https://github.com/LordMonstey/sow-anix-format)
+covers the format. Where the game's own files differ from it:
+
+- Some libraries pad the payload before the metadata.
+- Clip names are cut at 47 characters, but the clip directory keeps the hash
+  of the full name.
+- One benchmark library has no footer (footer offset 0).
+- Event text is not always UTF-8; read it as latin-1.
+
+Rules our writer follows that the specification leaves open (read off the
+game's files):
+
+- The footer stream header is `{h0..h5, 0, 0 0 0, 0 0 0 1, 0, 0}` (41
+  bytes). The stream ends with 12 zero bytes, which h5 counts.
+- Footer markers are the clip's STRI events (tag = the library's event
+  index) plus 0xFF start and end markers. Footer frames are the 30 fps grid
+  (`floor(k * 100 / 3)` ms) merged with the marker times.
+- Segment offsets are 16 bit, so every segment stays under 64 KiB.
+- Every library starts with a `bind` clip (hash 0x5CFA71ED) built from the
+  skeleton.
+- Track values are relative to the parent bone and absolute (not offsets from
+  the bind pose). Composing the bind clip along the hierarchy gives the
+  skeleton's global bind back (within 0.0001 / 0.04 cm).
+- The reader decodes all 1,837 libraries of the game (19,124 clips) without
+  error. Codecs the specification does not describe (AV01, CAF4, UA*/US*)
+  are skipped.
+
+## Paired moves (executions)
+
+- The two clips of a pair share one space: the victim's root bone (`Null`)
+  at the origin, the attacker placed against it (Talion starts 87.5 cm in
+  front, z = -87.5).
+- The victim dies on the attacker clip's `APPLYDAMAGE` event. Talion's
+  execution attack always carries instant-kill damage. Some game clips have
+  no such hit and the victim flees or kneels.
+- Example `PL_Bip_Sync_InstaKill_F_BellyStab` (in
+  `pl_sync_chordkill_front.anix`) with `Bip_PL_Sync_InstaKill_F_BellyStab`
+  (in `orc_sync_chordkill.anix`): 3,166 ms, stab at frames 8-9,
+  `APPLYDAMAGE` at 1,933 ms (frame 58), the sword passes through at frames
+  60-61.
+- Both clips must be in the characters' animation sets, or the execution
+  freezes. `CombatSync_Setup` (0xFBAC4) checks them through
+  `Character_GetAnimSet` (0x190F3C): clip map at `*(set+0x1C0)` -> +80 (null
+  means any clip) -> +176 -> map at +48. The map, like the bank's
+  (`AnimBank_FindClip`, 0x260548), is 24-byte buckets (hash % count) of
+  12-byte entries sorted by hash; the `bind` hash has its own bucket at +48.
+- Execution choice is data: an attack's AnimationData names a
+  Combat/AttackAnimOverride whose entries hold weighted clip pairs (attacker
+  clip name, victim clip name).
+
+## Blender
+
+- Axes: Blender = (x, -z, y) / 100 of game centimetres, Y up in the game,
+  Z up in Blender (the same conversion Monstey uses).
+- Talion's weapon bone `R_Weapon` sits exactly at the game's bind. A weapon
+  mesh (for example `player_rangerswordt1.mesh`) put on it unchanged is held
+  the way the game holds it. The blade runs along the mesh's local +Z, 1.05 m.
+
+## Game functions named so far
+
+| Address | Name | What it does |
+|---|---|---|
+| 0x119717C | FileSys_Init | mounts `-arch` archives, then reads and mounts the archive list |
+| 0x1196FE0 | ArchCfg_GetPath | `default.archcfg` or the `-archcfg` argument |
+| 0x1203BC0 | ArchCfg_Load | reads the archive list file |
+| 0x1203A98 | ArchCfg_ParseLines | line rules above |
+| 0x1197464 | ArchCfg_AddLocation | one location per entry, appended in order |
+| 0x11972C8 | ArchCfg_MountInLocations | mounts a name in every location, in list order |
+| 0xC34960 | ArchCfg_PrioritySlot | priority slot for a location index |
+| 0x2A55CB8 | g_ArchCfgLocations | the location vector |
+| 0x65F6BC | AnimBank_Build | builds a character's animation bank from its skeleton |
+| 0x57F394 | AnimBank_AddPacks | one 56-byte record per library (path +32, flag +48) |
+| 0x260548 | AnimBank_FindClip | finds a clip by name hash in a bank |
+| 0x190F3C | Character_GetAnimSet | a character's animation set |
+| 0xFBAC4 | CombatSync_Setup | sets up a paired attack |
+| 0x6D5B30 | SkeletonMap_Finish | pairs a part skeleton's bones with the base skeleton |
