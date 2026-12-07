@@ -8,9 +8,15 @@ shows them). Other builds (GOG, later patches) move them.
 ## Archives (.arch06, LTAR 4)
 
 - Header 48 bytes: `"LTAR"`, u32 version 4, u32 name table size, u32 folder
-  count, u32 file count, u32, 24 bytes. Then the name table (zero-ended base
-  names, no folders), then one 30-byte record per file: u32 name offset,
-  u64 data offset, u64 stored size, u64 size, u8, u8 flags.
+  count, u32 file count, u32 always 1, 24 zero bytes. Then the name table
+  (zero-ended strings: file base names and full folder paths, the root
+  folder's empty name at offset 0), one 30-byte record per file (u32 name
+  offset, u64 data offset, u64 stored size, u64 size, u8, u8 flags), and one
+  16-byte record per folder (u32 name offset, u32 first child folder, u32
+  next sibling folder, u32 file count; 0xFFFFFFFF for none). The file table
+  lists each folder's files together, folders in table order, and the counts
+  add up to the file count. Zero bytes may follow before the first file's
+  data.
 - A file whose stored size equals its size is kept as is. Otherwise its data
   is a run of chunks `{u32 stored, u32 raw, data}`. A chunk is Oodle-compressed
   when stored < raw, kept as is when stored == raw. Chunk headers start on a
@@ -18,12 +24,14 @@ shows them). Other builds (GOG, later patches) move them.
 - Oodle comes with the game: `x64\oo2core_5_win64.dll`,
   `OodleLZ_Decompress`. Writing an archive needs no compressor, since stored
   files are allowed.
-- File names are base names only, so the same name in two archives means the
-  same game file.
+- A file's path is its folder's path plus its base name, for example
+  `characters\modelcharacters\player\base\player_base.skel`. Base names are
+  not unique: 43,493 of them occur in more than one folder (mostly world
+  bundles and textures), so files are told apart by path.
 - Every patch archive has an `_LC` twin listed right after it, with nearly
   the same files (Patch_DLC4: 2,643 shared names, 2,640 the same size).
-- 69 archives, 479,087 records, 87,533 distinct names. Reading every file
-  table takes about 0.25 s, so the kit keeps no cache.
+- 69 archives, 479,087 records, 424,559 distinct paths. Reading every file
+  and folder table takes about a second, so the kit keeps no cache.
 
 ## The archive list (x64\default.archcfg)
 

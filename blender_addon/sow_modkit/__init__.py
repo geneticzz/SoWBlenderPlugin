@@ -187,14 +187,15 @@ class SOWKIT_OT_extract_file(bpy.types.Operator):
 
     def execute(self, context):
         s = context.scene.sow_modkit
-        name = os.path.basename(s.results[s.result_index].name)  # never a path out of the folder
+        path = s.results[s.result_index].name
+        name = os.path.basename(path.replace("\\", "/"))  # saved by base name: never a path out of the folder
         if s.work_folder.startswith("//") and not bpy.data.filepath:
             self.report({"ERROR"}, "Save the .blend first, or choose a folder to extract to")
             return {"CANCELLED"}
         folder = bpy.path.abspath(s.work_folder)
         target = os.path.join(folder, name)
         try:
-            data = _game(context).read(name)
+            data = _game(context).read(path)
             os.makedirs(folder, exist_ok=True)
             with open(target, "wb") as f:
                 f.write(data)

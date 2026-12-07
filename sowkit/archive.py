@@ -1,20 +1,24 @@
 """Shadow of War archives (.arch06, LTAR version 4): the file list and the files.
 
 Layout: a 48-byte header {char[4] "LTAR", u32 version 4, u32 name table size,
-u32 folder count, u32 file count, u32, 24 bytes}, the name table (zero-ended
-base names, no folders), then one 30-byte record per file {u32 name offset,
-u64 data offset, u64 stored size, u64 size, u8, u8 flags}. A file whose stored
-size equals its size is kept as is; otherwise its data is a run of chunks
-{u32 stored, u32 raw, data}, Oodle-compressed unless stored == raw, each chunk
-header 4-aligned.
+u32 folder count, u32 file count, u32 1, 24 zero bytes}, the name table
+(zero-ended strings: file base names and full folder paths, the root folder's
+empty name at 0), one 30-byte record per file {u32 name offset, u64 data
+offset, u64 stored size, u64 size, u8, u8 flags}, then one 16-byte record per
+folder {u32 name offset, u32 first child, u32 next sibling, u32 file count}.
+The file table lists each folder's files together, folders in table order.
+Zero bytes may follow before the data. A file whose stored size equals its
+size is kept as is; otherwise its data is a run of chunks {u32 stored, u32 raw,
+data}, Oodle-compressed unless stored == raw, each chunk header 4-aligned.
 """
 import ctypes
 import struct
 from collections import namedtuple
 
-Entry = namedtuple("Entry", "name offset stored size flags")
+Entry = namedtuple("Entry", "name path offset stored size flags")
 _HEADER = struct.Struct("<4s5I24x")
 _RECORD = struct.Struct("<IQQQBB")
+_FOLDER = struct.Struct("<4I")
 _oodle = {}
 
 
@@ -27,17 +31,27 @@ def entries(path):
     with open(path, "rb") as f:
         head = f.read(_HEADER.size)
         _need(len(head) == _HEADER.size, "truncated header")
-        magic, version, names_size, _folders, count, _ = _HEADER.unpack(head)
+        magic, version, names_size, folder_count, count, _ = _HEADER.unpack(head)
         _need(magic == b"LTAR" and version == 4, "expected version 4")
         names = f.read(names_size)
         table = f.read(_RECORD.size * count)
+        folder_table = f.read(_FOLDER.size * folder_count)
     _need(len(names) == names_size and len(table) == _RECORD.size * count, "truncated file table")
+    _need(len(folder_table) == _FOLDER.size * folder_count, "truncated folder table")
+
+    def text(at):
+        _need(at < names_size, "name outside the name table")
+        return names[at:names.index(b"\0", at)].decode("utf-8", "replace")
+
+    folders = [_FOLDER.unpack_from(folder_table, i * _FOLDER.size) for i in range(folder_count)]
+    _need(sum(folder[3] for folder in folders) == count, "folder file counts do not match the file count")
     out = []
-    for i in range(count):
-        name_at, offset, stored, size, _one, flags = _RECORD.unpack_from(table, i * _RECORD.size)
-        _need(name_at < names_size, "name outside the name table")
-        name = names[name_at:names.index(b"\0", name_at)].decode("utf-8", "replace")
-        out.append(Entry(name, offset, stored, size, flags))
+    for folder_name_at, _child, _sibling, files in folders:
+        folder = text(folder_name_at)
+        for _ in range(files):
+            name_at, offset, stored, size, _one, flags = _RECORD.unpack_from(table, len(out) * _RECORD.size)
+            name = text(name_at)
+            out.append(Entry(name, folder + "\\" + name if folder else name, offset, stored, size, flags))
     return out
 
 

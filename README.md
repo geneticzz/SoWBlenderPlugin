@@ -21,7 +21,7 @@ addresses) is in [docs/game-notes.md](docs/game-notes.md).
   file list and the files, unpacking compressed chunks with the game's own
   Oodle library (`x64\oo2core_5_win64.dll`).
 - `sowkit/game.py` indexes every archive `x64\default.archcfg` lists. The
-  game searches that list from the bottom up, so for a name found in several
+  game searches that list from the bottom up, so for a path found in several
   archives the last one listed wins; that is the copy the kit uses.
 - `sowkit/skel.py` reads a skeleton: bones with their bind pose (global,
   centimetres, Y up) and the `.anix` libraries the skeleton may play.
@@ -36,20 +36,22 @@ addresses) is in [docs/game-notes.md](docs/game-notes.md).
 
 ## Getting the game files
 
-The archives store files by base name (no folders). In Blender, the "Game
-files" panel does it: set the game folder once (it is kept in the add-on's
-preferences), type part of a name or a regular expression, press Find, pick a
-file and press Extract. Skeletons and animation libraries land in their
-fields right away. The list shows which archive the game takes each file
-from. Nothing in the game folder is written.
+Files in the archives have folder paths, like
+`characters\modelcharacters\player\base\player_base.skel`. In Blender, the
+"Game files" panel does it: set the game folder once (it is kept in the
+add-on's preferences), type part of a path or a regular expression, press
+Find, pick a file and press Extract. It is saved under its base name;
+skeletons and animation libraries land in their fields right away. The list
+shows which archive the game takes each file from. Nothing in the game folder
+is written.
 
 From Python:
 
 ```python
 from sowkit import game
 g = game.Game(r"<game folder>")
-g.find(r"^player_base\.skel$")          # ['player_base.skel']
-open("player_base.skel", "wb").write(g.read("player_base.skel"))
+path = g.find(r"\\player_base\.skel$")[0]  # 'characters\\modelcharacters\\player\\base\\player_base.skel'
+open("player_base.skel", "wb").write(g.read(path))
 ```
 
 Talion's skeleton is `player_base.skel`, orcs use `orc_base.skel`. Rigs with meshes come from Monstey Mesh Publisher (import
