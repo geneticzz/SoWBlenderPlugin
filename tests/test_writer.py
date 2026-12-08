@@ -77,6 +77,10 @@ again = pose.tracks(whole, whole.clip("GEN_Whole_Body"), body)
 assert all(same_rotation(pose.sample(again[b.name][0], t), q, 5e-4)
            for b in chain[::13] for t, q in moving.rotations[b.name][::17])
 
+# A duration whose frame count rounds up (1017 ms = 30.51 frames) keeps its frames inside the clip.
+odd = anix.read(anix.write(path, skeleton, [anix.NewClip("GEN_Odd", 1017, {"Hand": rotations["Hand"][:32]}, {}, [])]))
+assert odd.clip("GEN_Odd").duration == 1017 and odd.clip("GEN_Odd").segments[-1].last == 1017
+
 # Names longer than the descriptor holds are refused, not cut.
 try:
     anix.write(path, skeleton, [anix.NewClip("N" * 48, 100, {}, {}, [])])
@@ -84,6 +88,37 @@ except ValueError as error:
     assert "47" in str(error)
 else:
     raise AssertionError("accepted a clip name over 47 characters")
+
+
+
+def same_clip(old_library, old_clip, new_library, new_clip, skeleton):
+    """Every track at every 30 fps frame within the codec's precision, and the same events."""
+    old = pose.tracks(old_library, old_clip, skeleton)
+    new = pose.tracks(new_library, new_clip, skeleton)
+    if set(old) != set(new):
+        return False
+    for tick in [math.floor(k * 100 / 3) for k in range(round(old_clip.duration * 0.03) + 1)]:
+        for name, (rot, pos) in old.items():
+            if rot and not same_rotation(pose.sample(new[name][0], tick), pose.sample(rot, tick), 1e-3):
+                return False
+            if pos and not close(pose.sample(new[name][1], tick), pose.sample(pos, tick), 1e-3):
+                return False
+    return anix.decode(old_library, old_clip).events == anix.decode(new_library, new_clip).events
+
+
+# Extending a library: its own clips come back as they were, the new one is added under the library's path.
+extra = anix.NewClip("GEN_Extra", 1000, {"Hand": [(0, unit(0.1, 0.2, 0.3, 0.9)), (1000, unit(0.3, 0.2, 0.1, 0.9))]},
+                     {}, [(500, "APPLYDAMAGE;")])
+extended = anix.read(anix.extend(data, skeleton, [extra]))
+assert extended.path == path and [c.name for c in extended.clips] == ["bind", "GEN_Test_Finisher", "GEN_Extra"]
+assert same_clip(library, library.clip("GEN_Test_Finisher"), extended, extended.clip("GEN_Test_Finisher"), skeleton)
+assert anix.decode(extended, extended.clip("GEN_Extra")).events == [(500, "APPLYDAMAGE;")]
+try:
+    anix.extend(data, skeleton, [anix.NewClip("GEN_Test_Finisher", 100, {}, {}, [])])
+except ValueError as error:
+    assert "already" in str(error), error
+else:
+    raise AssertionError("added a clip whose name the library has already")
 
 # A native clip written again reads back as the original.
 folder = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "..", "..", "..", "..", ".tmp", "sow_assets")
@@ -106,6 +141,17 @@ if all(os.path.exists(os.path.join(folder, n)) for n in names):
             if pos:
                 assert close(pose.sample(again[name][1], tick), pose.sample(pos, tick), 1e-3), (name, tick)
     assert anix.decode(library, library.clip("GEN_BellyStab_Copy")).events == anix.decode(native, original).events
-    print("writer: ok (BellyStab written again matches the original)")
+    # Both BellyStab libraries extended: every clip they had comes back as it was.
+    kept = 0
+    for library_name, skeleton_name in (("pl_sync_chordkill_front.anix", "player_base.skel"),
+                                        ("orc_sync_chordkill.anix", "orc_base.skel")):
+        bones = skel.read(open(os.path.join(folder, skeleton_name), "rb").read())
+        old = anix.read(open(os.path.join(folder, library_name), "rb").read())
+        new = anix.read(anix.extend(old.data, bones, [anix.NewClip("GEN_Extra", 1000, {}, {}, [])]))
+        assert new.path == old.path and [c.name for c in new.clips] == [c.name for c in old.clips] + ["GEN_Extra"]
+        for clip in old.clips[1:]:
+            assert same_clip(old, clip, new, new.clip(clip.name), bones), (library_name, clip.name)
+            kept += 1
+    print("writer: ok (BellyStab written again matches the original; %d clips kept when extending)" % kept)
 else:
     print("writer: ok (game files not extracted, skipped the native round trip)")

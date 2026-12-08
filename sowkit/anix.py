@@ -332,7 +332,7 @@ class NewClip:
 
 
 def _grid(duration):
-    ticks = [math.floor(k * 100 / 3) for k in range(round(duration * 0.03) + 1)]
+    ticks = [k * 100 // 3 for k in range(duration * 3 // 100 + 1)]  # the 30 fps frames inside the clip
     if ticks[-1] != duration:
         ticks.append(duration)
     return ticks if len(ticks) > 1 else [0, 1]  # natives: bind has duration 0, one segment 0-1
@@ -535,3 +535,39 @@ def write(path, skeleton, clips, segment_frames=150):
     out += channel_table + bytes(payload_at - 48 - len(channel_table)) + payload + meta
     read(out)  # what we write must read back (sizes, footer totals)
     return out
+
+
+def clips_of(library, skeleton):
+    """A library's clips (all but bind) as NewClips by bone name, to be written again. Refuses what the kit
+    cannot carry over as it is: codecs it does not decode, names cut at 47 characters, bones the skeleton
+    does not have, and clip settings the writer does not keep (flags, the descriptor's unknown field)."""
+    names = {name_hash(bone.name): bone.name for bone in skeleton.bones}
+    out = []
+    for clip in library.clips:
+        if clip.hash == BIND:
+            continue
+        _need(clip.hash == name_hash(clip.name), clip.name + ": the name is cut, the full name is not known")
+        _need((clip.flags, clip.unknown) == (0, 0), clip.name + ": clip settings the writer does not keep")
+        animation = decode(library, clip)
+        _need(not animation.skipped, clip.name + ": codecs not decoded: " + ", ".join(sorted(animation.skipped)))
+        tables = []
+        for table in (animation.rotations, animation.positions):
+            by_name = {}
+            for channel, keys in table.items():
+                bone = library.channels[channel][1]
+                _need(bone in names, clip.name + ": a bone the skeleton does not have")
+                by_name[names[bone]] = keys
+            tables.append(by_name)
+        out.append(NewClip(clip.name, clip.duration, tables[0], tables[1], animation.events))
+    return out
+
+
+def extend(data, skeleton, clips):
+    """The library `data` with `clips` added after its own, under its own game path. Its clips are decoded
+    and written again (within the codec's precision); a new clip may not reuse a name the library has."""
+    library = read(data)
+    own = clips_of(library, skeleton)
+    taken = {clip.hash for clip in library.clips}
+    for clip in clips:
+        _need(name_hash(clip.name) not in taken, clip.name + ": the library has a clip of that name already")
+    return write(library.path, skeleton, own + list(clips))
