@@ -134,9 +134,10 @@ python -I examples/double_stab.py <game folder> [output folder]
 New clips only play when an execution list names them. The game's lists
 are data, so something has to add the pair: the GENMem Shadow of War mod
 does it with a `custom <attacker clip> <victim clip>` line on its
-Finishers page. Status (2026-12-08): installed with the kit, the game loads
-both clips and finds them in Talion's and the orcs' animation sets; the
-execution itself has not been watched in game yet.
+Finishers page. Status (2026-12-08): the first in-game try started the
+execution but both characters stood in the bind pose. The writer had the
+library's channel table out of the order the game keeps it in (see
+docs/game-notes.md); fixed, rebuilt, waiting for the next in-game try.
 
 ## Tests
 

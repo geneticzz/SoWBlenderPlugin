@@ -11,13 +11,17 @@ from sowkit import archive
 
 
 class Game:
-    def __init__(self, root):
+    def __init__(self, root, mod=True):
+        """mod=False leaves the kit's installed archive out: the game's own files, to build a mod from."""
+        from sowkit import install
         x64 = os.path.join(root, "x64")
         with open(os.path.join(x64, "default.archcfg"), encoding="utf-8", errors="replace") as f:
             listed = [line.strip() for line in f]
         self.archives = []
         for line in listed:
             if line.startswith(";") or not line.lower().endswith(".arch06"):
+                continue
+            if not mod and os.path.basename(line).lower() == install.ARCHIVE.lower():
                 continue
             path = os.path.normpath(os.path.join(x64, line))
             if os.path.isfile(path) and path not in self.archives:

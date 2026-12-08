@@ -383,8 +383,9 @@ def _segment(codecs, blocks, ticks):
     return bytes(out)
 
 
-def write(path, skeleton, clips, segment_frames=150):
-    """A library at `path` (as a .skel lists it) with a bind clip from the skeleton, then `clips`."""
+def write(path, skeleton, clips, segment_frames=150, listed=()):
+    """A library at `path` (as a .skel lists it) with a bind clip from the skeleton, then `clips`. Its channel
+    table lists the bones the clips move or turn, and `listed` (bone names) besides."""
     from sowkit import pose
     _need(2 <= segment_frames <= 256, "segment_frames must be 2..256 (UATR control index is a byte)")
     for clip in clips:
@@ -393,24 +394,34 @@ def write(path, skeleton, clips, segment_frames=150):
     for clip in clips:
         unknown = (set(clip.rotations) | set(clip.positions)) - set(order)
         _need(not unknown, "bones not in the skeleton: " + ", ".join(sorted(unknown)))
+    _need(not set(listed) - set(order), "listed bones not in the skeleton: " + ", ".join(sorted(set(listed) - set(order))))
     rig = pose.Rig(skeleton)
-    rotated = [n for n in order if any(n in c.rotations for c in clips)]
-    moved = [n for n in order if any(n in c.positions for c in clips)]
+    # Like every game library: one bone list for positions and rotations, sorted by name hash, and the
+    # groups by type hash (Pos, event, Rotation). The game finds channels by those hashes; out of order
+    # it found none and played the bind pose.
+    used = set(listed) | {n for c in clips for n in list(c.rotations) + list(c.positions)}
+    bones = sorted((n for n in order if n in used), key=name_hash)
     bind_local = dict(zip(order, rig.bind_local))
-    bind = NewClip("bind", 0, {n: [(0, bind_local[n][0])] for n in rotated},
-                   {n: [(0, bind_local[n][1])] for n in moved}, [])
+    bind = NewClip("bind", 0, {n: [(0, bind_local[n][0])] for n in bones},
+                   {n: [(0, bind_local[n][1])] for n in bones}, [])
     clips = [bind] + list(clips)
 
-    groups = [(ROTATION, rotated), (POSITION, moved)]
+    groups = [(POSITION, bones), (ROTATION, bones)]
     if any(c.events for c in clips):
         groups.append((EVENT_CHANNEL, ["Null"]))
+    groups = sorted((g for g in groups if g[1]), key=lambda g: g[0])
     channel_table = b"".join(struct.pack("<2I", t, len(names)) + struct.pack("<%dI" % len(names),
                                                                            *map(name_hash, names))
-                             for t, names in groups if names)
-    rotation_channel = {n: i for i, n in enumerate(rotated)}
-    position_channel = {n: len(rotated) + i for i, n in enumerate(moved)}
-    event_channel = len(rotated) + len(moved)
-    channel_count = event_channel + (1 if len(groups) == 3 else 0)
+                             for t, names in groups)
+    channel_of, at = {}, 0
+    for kind, names in groups:
+        channel_of.update({(kind, n): at + i for i, n in enumerate(names)})
+        at += len(names)
+    rotation_channel = {n: channel_of[ROTATION, n] for n in bones}
+    position_channel = {n: channel_of[POSITION, n] for n in bones}
+    event_channel = channel_of.get((EVENT_CHANNEL, "Null"))
+    channel_count = at
+    rotated = moved = bones
 
     event_strings = []
     for clip in clips:
@@ -570,4 +581,7 @@ def extend(data, skeleton, clips):
     taken = {clip.hash for clip in library.clips}
     for clip in clips:
         _need(name_hash(clip.name) not in taken, clip.name + ": the library has a clip of that name already")
-    return write(library.path, skeleton, own + list(clips))
+    names = {name_hash(bone.name): bone.name for bone in skeleton.bones}
+    kept = {bone for kind, bone in library.channels if kind in (ROTATION, POSITION)}
+    _need(kept <= set(names), "the library lists bones the skeleton does not have")
+    return write(library.path, skeleton, own + list(clips), listed=[names[bone] for bone in kept])

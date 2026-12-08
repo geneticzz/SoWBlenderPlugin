@@ -63,6 +63,35 @@ bind = pose.Rig(skeleton).globals(pose.at(pose.tracks(library, library.clip("bin
 # Globals carry the parents' 13-bit rotation steps over their lever arms (natives: 0.04 cm).
 assert all(close(bind[b.name][1], b.translation, 0.05) and same_rotation(bind[b.name][0], b.rotation, 5e-4)
            for b in bones)
+
+
+def channel_groups(library):
+    """[(type hash, [bone hashes])] in file order."""
+    groups = []
+    for kind, bone in library.channels:
+        if not groups or groups[-1][0] != kind:
+            groups.append((kind, []))
+        groups[-1][1].append(bone)
+    return groups
+
+
+def native_channel_table(library):
+    """Every one of the game's 1,664 libraries: groups by ascending type hash (Pos, event, Rotation), bones
+    ascending within a group, Pos and Rotation listing the same bones. Without that the game plays
+    nothing of the library: both sides of an execution stood in the bind pose (user test 2026-12-08)."""
+    groups = channel_groups(library)
+    kinds = [kind for kind, _ in groups]
+    by_kind = dict(groups)
+    return (kinds == sorted(kinds) and len(set(kinds)) == len(kinds)
+            and all(b == sorted(b) for b in by_kind.values())
+            and by_kind.get(anix.POSITION) == by_kind.get(anix.ROTATION))
+
+
+assert native_channel_table(library), channel_groups(library)
+listed = set(dict(channel_groups(library))[anix.ROTATION])
+assert listed == {anix.name_hash(b.name) for b in bones}  # Null and Pelvis move, Pelvis and Hand turn: all listed
+bind_tracks = library.clip("bind").tracks
+assert len(bind_tracks) == 2 * len(listed)  # like the natives' bind: every listed bone, position and rotation
 # A whole body animated (130 bones, all moving) still fits: the segments get
 # shorter to stay under 64 KiB instead of overflowing.
 chain = [skel.Bone("B%d" % i, i - 1, (0.0, 10.0 * i, 0.0), (0.0, 0.0, 0.0, 1.0), True) for i in range(130)]
@@ -149,6 +178,7 @@ if all(os.path.exists(os.path.join(folder, n)) for n in names):
         old = anix.read(open(os.path.join(folder, library_name), "rb").read())
         new = anix.read(anix.extend(old.data, bones, [anix.NewClip("GEN_Extra", 1000, {}, {}, [])]))
         assert new.path == old.path and [c.name for c in new.clips] == [c.name for c in old.clips] + ["GEN_Extra"]
+        assert native_channel_table(new) and channel_groups(new) == channel_groups(old), library_name
         for clip in old.clips[1:]:
             assert same_clip(old, clip, new, new.clip(clip.name), bones), (library_name, clip.name)
             kept += 1

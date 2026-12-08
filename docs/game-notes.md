@@ -169,8 +169,17 @@ game's files):
   index) plus 0xFF start and end markers. Footer frames are the 30 fps grid
   (`floor(k * 100 / 3)` ms) merged with the marker times.
 - Segment offsets are 16 bit, so every segment stays under 64 KiB.
+- The channel table must be sorted the way the game keeps it: groups by
+  type hash (Pos 0x00CE66FC, event 0x210C8F5A, Rotation 0x27436396), bone
+  hashes ascending inside a group, and Pos and Rotation listing the same
+  bones. All 1,664 libraries of the game do this. `Anix_Load` (0x480AEC)
+  stores each channel as `{bone hash, type hash}`, one 64-bit key sorted
+  that way. A library with the table out of order loads without error, but
+  nothing in it plays: both sides of an execution stood in the bind pose,
+  the game's own clips of that library too (in game, 2026-12-08). When the
+  kit extends a library it keeps the library's own bone list.
 - Every library starts with a `bind` clip (hash 0x5CFA71ED) built from the
-  skeleton.
+  skeleton, with a position and a rotation for every listed bone.
 - Track values are relative to the parent bone and absolute (not offsets from
   the bind pose). Composing the bind clip along the hierarchy gives the
   skeleton's global bind back (within 0.0001 / 0.04 cm).
@@ -251,4 +260,6 @@ game's files):
 | 0xFBAC4 | CombatSync_Setup | sets up a paired attack |
 | 0xFB268 | SyncAction_Start | starts a paired move |
 | 0xFB668 | SyncAction_Setup | prepares a paired move, calls CombatSync_Setup |
+| 0x480AEC | Anix_Load | loads an .anix library, channel table as sorted 64-bit keys |
+| 0x199CB4 | Skeleton_BuildTrackRequests | a Pos and a Rotation request per skeleton bone |
 | 0x6D5B30 | SkeletonMap_Finish | pairs a part skeleton's bones with the base skeleton |

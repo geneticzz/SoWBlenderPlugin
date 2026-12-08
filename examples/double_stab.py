@@ -125,7 +125,7 @@ def blade_gap(talion_globals, orc_globals):
 
 
 def build(root):
-    g = game.Game(root)
+    g = game.Game(root, mod=False)  # from the game's own libraries, also when an earlier build is installed
     skeletons = [skel.read(g.read(path)) for path in SKELETONS]
     libraries = [anix.read(g.read(path)) for path in LIBRARIES]
     clips, sources = [], []

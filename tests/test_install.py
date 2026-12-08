@@ -117,6 +117,8 @@ with tempfile.TemporaryDirectory() as root:
         assert f.read() == original
     g = game.Game(gamedir)
     assert install.installed(gamedir) and g.read("characters\\a\\x.skel") == b"mod" and g.read("keep.txt") == b"keep"
+    # The game's own files while the mod is installed: what a mod is built from, never its own output.
+    assert game.Game(gamedir, mod=False).read("characters\\a\\x.skel") == b"game"
     install.uninstall(gamedir)
     with open(os.path.join(gamedir, "x64", "default.archcfg"), newline="") as f:
         assert f.read() == original

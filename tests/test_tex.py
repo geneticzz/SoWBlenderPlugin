@@ -8,7 +8,7 @@ import numpy as np
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(here))
-from sowkit import bc, game, tex  # noqa: E402
+from sowkit import archive, bc, game, tex  # noqa: E402
 
 BC1, BC3, BGRA8 = 71, 77, 87
 
@@ -98,7 +98,7 @@ assert not tex.consistent(base, tex.Texture(b"", BC1, 512, 1024, []))  # not lar
 # The game's textures, when the game folder is given.
 folder = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("SOW_GAME", "")
 if folder and os.path.isfile(os.path.join(folder, "x64", "default.archcfg")):
-    g = game.Game(folder)
+    g = game.Game(folder, mod=False)
     textures = sorted(p for p in g.files if p.endswith(".tex"))
     read = 0
     for path in textures[::15]:
@@ -108,7 +108,14 @@ if folder and os.path.isfile(os.path.join(folder, "x64", "default.archcfg")):
             continue
         read += 1
     sword = "characters\\modelweapons\\player\\1h_sword\\rangersword\\player_rangerswordt1_d"
-    low, high = tex.read(g.read(sword + ".tex")), tex.read(g.read(sword + ".tex0"))
+
+    def from_archive(name, path):
+        holder = next(a for a in g.archives if os.path.basename(a).lower() == name.lower())
+        return archive.read(holder, next(e for e in archive.entries(holder) if e.path.lower() == path), g.oodle)
+
+    # The .tex that wins (Patch_DLC3_LC) is the image of Patch_01's .tex0 (mean difference 2.2, mip blur);
+    # the .tex0 that wins (HighMip) is another image (19.5), so the decoders are checked on the first pair.
+    low, high = tex.read(g.read(sword + ".tex")), tex.read(from_archive("Patch_01_LC.Arch06", sword + ".tex0"))
     assert (low.width, low.height, high.width, high.height) == (512, 1024, 1024, 2048)
     small = bc.decode(BC1, low.levels[0], 512, 1024).astype(float)
     big = bc.decode(BC1, high.levels[0], 1024, 2048).astype(float)
