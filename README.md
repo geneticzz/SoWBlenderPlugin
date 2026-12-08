@@ -81,7 +81,11 @@ Talion's skeleton is `player_base.skel`, orcs use `orc_base.skel`.
    the action.
 4. Animation, Export: set a clip name (47 characters at most), the game path
    the library will be listed under and the file to write, then Export
-   library. It takes the scene frame range of the selected rig.
+   library. It takes the scene frame range of the selected rig. Or pick one
+   of the game's libraries (`.anix`) in "Game files" and press Clip into
+   game library: the clip is added to that library, all its own clips kept,
+   and the library goes into the mod. A library the skeleton already lists
+   needs no skeleton change; clips added one after another stay together.
 
 5. Textures: pick a `.tex` in "Game files" and press Open texture. The kit
    builds an image at the largest size the game has (from the `.tex0` or

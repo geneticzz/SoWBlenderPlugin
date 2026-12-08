@@ -433,6 +433,47 @@ class SOWKIT_OT_mod_uninstall(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class SOWKIT_OT_clip_into_library(bpy.types.Operator):
+    bl_idname = "sow_modkit.clip_into_library"
+    bl_label = "Clip into game library"
+    bl_description = ("Add the active rig's animation (scene frame range) as a new clip to the game library chosen "
+                      "in Game files, keeping all of the library's own clips, and put the library into the mod")
+
+    @classmethod
+    def poll(cls, context):
+        s = context.scene.sow_modkit
+        return (_armature(context) is not None and 0 <= s.result_index < len(s.results)
+                and s.results[s.result_index].name.lower().endswith(".anix"))
+
+    def execute(self, context):
+        from . import exporter
+        from sowkit import anix, skel
+        s = context.scene.sow_modkit
+        path = s.results[s.result_index].name
+        earlier = next((item for item in s.mod_files if item.name.lower() == path.lower()), None)
+        try:
+            skeleton = skel.read(open(bpy.path.abspath(s.skeleton_path), "rb").read())
+            clip = exporter.export_clip(_armature(context), skeleton, s.clip_name, context.scene.frame_start,
+                                        context.scene.frame_end)
+            if earlier is not None and os.path.isfile(bpy.path.abspath(earlier.source)):
+                with open(bpy.path.abspath(earlier.source), "rb") as f:  # the mod's copy: earlier clips stay
+                    library = f.read()
+            else:
+                library = _game(context).read(path)
+            data = anix.extend(library, skeleton, [clip])
+            folder = os.path.join(_work_folder(context), "mod")
+            os.makedirs(folder, exist_ok=True)
+            target = os.path.join(folder, _base(path))
+            with open(target, "wb") as f:
+                f.write(data)
+        except (OSError, ValueError, KeyError) as error:
+            self.report({"ERROR"}, "Clip into game library: %s" % error)
+            return {"CANCELLED"}
+        _mod_set(s, path, target)
+        self.report({"INFO"}, "%s added to %s, which is in the mod now" % (clip.name, _base(path)))
+        return {"FINISHED"}
+
+
 class SOWKIT_OT_open_model(bpy.types.Operator):
     bl_idname = "sow_modkit.open_model"
     bl_label = "Open model"
@@ -564,6 +605,8 @@ class SOWKIT_PT_animation(bpy.types.Panel):
         box.prop(s, "game_path")
         box.prop(s, "export_path")
         box.operator("sow_modkit.export_clip")
+        box.label(text="Or add it to a game library picked in Game files:")
+        box.operator("sow_modkit.clip_into_library", icon="ADD")
 
 
 class SOWKIT_PT_textures(bpy.types.Panel):
@@ -633,7 +676,8 @@ class SOWKIT_PT_mod(bpy.types.Panel):
 _classes = (SowKitPreferences, SowKitFile, SowKitModFile, SowKitSettings, SOWKIT_OT_import_clip,
             SOWKIT_OT_export_clip, SOWKIT_OT_find_files, SOWKIT_OT_extract_file, SOWKIT_OT_mod_add,
             SOWKIT_OT_mod_remove, SOWKIT_OT_mod_install, SOWKIT_OT_mod_uninstall, SOWKIT_OT_open_texture,
-            SOWKIT_OT_texture_to_mod, SOWKIT_OT_open_model, SOWKIT_OT_model_to_mod, SOWKIT_UL_files, SOWKIT_UL_mod,
+            SOWKIT_OT_texture_to_mod, SOWKIT_OT_clip_into_library, SOWKIT_OT_open_model, SOWKIT_OT_model_to_mod,
+            SOWKIT_UL_files, SOWKIT_UL_mod,
             SOWKIT_PT_main, SOWKIT_PT_files, SOWKIT_PT_animation, SOWKIT_PT_textures, SOWKIT_PT_models,
             SOWKIT_PT_mod)
 

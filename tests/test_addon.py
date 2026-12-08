@@ -11,7 +11,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 blender = sys.argv[1]
 
 PROBE = r'''
-import json, os, struct, sys, warnings
+import json, math, os, struct, sys, warnings
 import addon_utils
 import bpy
 root, work, real_game = (sys.argv[sys.argv.index("--") + 1:] + [""])[:3]
@@ -35,7 +35,7 @@ report = {
     "operators": [hasattr(bpy.ops.sow_modkit, n) for n in ("import_clip", "export_clip", "find_files", "extract_file",
                                                             "mod_add", "mod_remove", "mod_install", "mod_uninstall",
                                                             "open_texture", "texture_to_mod", "open_model",
-                                                            "model_to_mod")],
+                                                            "model_to_mod", "clip_into_library")],
     "monstey": [hasattr(bpy.ops.monstey_mesh, "import_native"), sow_modkit._monstey is not None,
                 sorted({c.bl_category for c in monstey_panels if c.is_registered}),
                 os.path.normcase(sys.modules["sow_modkit.monstey"].__file__).startswith(os.path.normcase(root))],
@@ -77,8 +77,31 @@ for n, payload in files:
 with open(os.path.join(game, "Kit.Arch06"), "wb") as f:
     f.write(struct.pack("<4s5I", b"LTAR", 4, len(names), 1, len(files), 1) + bytes(24) + names + table + folders
             + data)
+
+# A second archive with a real two-bone skeleton and a real library of one clip, for animation work.
+from sowkit import anix as sowanix, archive as sowarchive, skel as sowskel
+
+
+def skel_file(bones):
+    strings, offsets = b"\0", {}
+    for name, _, _, _ in bones:
+        offsets[name] = len(strings)
+        strings += name.encode() + b"\0"
+    head = struct.pack("<4s17I6f", b"SKEL", 17, 64, len(strings), 0, len(bones), 0, 0, 1, 0, len(bones),
+                       *([0] * 7), -40, -104, -40, 40, 104, 40)
+    records = b"".join(struct.pack("<IB3f4fI", offsets[n], 1, *t, *r, c) for n, c, t, r in bones)
+    return head + struct.pack("<I", 1) + bytes(14) + struct.pack("<I", 0xDCDCFF00) + strings + records + b"rest"
+
+
+anim_skel = skel_file([("Null", 1, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0)),
+                       ("Pelvis", 0, (0.0, 95.0, 0.0), (0.0, 0.0, 0.0, 1.0))])
+anim_lib = sowanix.write("characters\\kitanim\\anim_lib.anix", sowskel.read(anim_skel), [sowanix.NewClip(
+    "Kit_Original", 1000, {"Pelvis": [(0, (0.0, 0.0, 0.0, 1.0)), (1000, (0.0, 0.38268, 0.0, 0.92388))]}, {},
+    [(500, "APPLYDAMAGE;")])])
+sowarchive.write(os.path.join(game, "Anim.Arch06"), {"characters\\kitanim\\anim_base.skel": anim_skel,
+                                                     "characters\\kitanim\\anim_lib.anix": anim_lib})
 with open(os.path.join(game, "x64", "default.archcfg"), "w") as f:
-    f.write("..\\Kit.Arch06\n")
+    f.write("..\\Kit.Arch06\n..\\Anim.Arch06\n")
 
 bpy.context.preferences.addons["sow_modkit"].preferences.game_folder = game
 s.work_folder = os.path.join(work, "extracted")
@@ -104,10 +127,44 @@ report["mod_install"] = list(bpy.ops.sow_modkit.mod_install())
 report["after_install"] = sowgame.Game(game).read("characters\\kit\\kit_base.skel").decode()
 report["mod_uninstall"] = list(bpy.ops.sow_modkit.mod_uninstall())
 report["after_uninstall"] = sowgame.Game(game).read("characters\\kit\\kit_base.skel").decode()
-report["list_restored"] = open(os.path.join(game, "x64", "default.archcfg")).read() == "..\\Kit.Arch06\n"
+report["list_restored"] = (open(os.path.join(game, "x64", "default.archcfg")).read()
+                           == "..\\Kit.Arch06\n..\\Anim.Arch06\n")
+
+# A clip into a game library: the active rig's animation added to the chosen library, the library into the mod.
+s.search = "anim_"
+bpy.ops.sow_modkit.find_files()
+found_anim = [r.name for r in s.results]
+s.result_index = found_anim.index("characters\\kitanim\\anim_base.skel")
+bpy.ops.sow_modkit.extract_file()  # the skeleton field
+s.result_index = found_anim.index("characters\\kitanim\\anim_lib.anix")
+armature = bpy.data.armatures.new("KitRig")
+rig_object = bpy.data.objects.new("KitRig", armature)
+bpy.context.scene.collection.objects.link(rig_object)
+bpy.context.view_layer.objects.active = rig_object
+bpy.ops.object.mode_set(mode="EDIT")
+null_bone = armature.edit_bones.new("Null")
+null_bone.head, null_bone.tail = (0, 0, 0), (0, 0, 0.1)
+pelvis_bone = armature.edit_bones.new("Pelvis")
+pelvis_bone.head, pelvis_bone.tail, pelvis_bone.parent = (0, 0, 0.95), (0, 0, 1.05), null_bone
+bpy.ops.object.mode_set(mode="OBJECT")
+pelvis = rig_object.pose.bones["Pelvis"]
+pelvis.rotation_mode = "QUATERNION"
+for frame, angle in ((0, 0.0), (30, 0.6)):
+    pelvis.rotation_quaternion = (math.cos(angle / 2), 0.0, 0.0, math.sin(angle / 2))
+    pelvis.keyframe_insert("rotation_quaternion", frame=frame)
+bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, 30
+s.clip_name = "GEN_Kit_Clip"
+s.mod_files.clear()
+report["clip_into_library"] = list(bpy.ops.sow_modkit.clip_into_library())
+entry = [m for m in s.mod_files if m.name == "characters\\kitanim\\anim_lib.anix"]
+extended = sowanix.read(open(bpy.path.abspath(entry[0].source), "rb").read()) if entry else None
+report["extended"] = [[c.name for c in extended.clips], extended.path,
+                      sowanix.decode(extended, extended.clip("Kit_Original")).events] if extended else None
 
 # A texture: open it (the largest level, from the .tex0), paint it red, put it into the mod, install.
 from sowkit import tex as sowtex
+s.search = "kit_"
+bpy.ops.sow_modkit.find_files()
 s.result_index = found.index("characters\\kit\\kit_d.tex")
 report["open_texture"] = list(bpy.ops.sow_modkit.open_texture())
 image = s.texture_image
@@ -187,7 +244,7 @@ inside = os.path.normcase(os.path.join(root, "sow_modkit"))
 assert report["name"] == "SoW Mod Kit", report
 assert os.path.normcase(report["addon_file"]).startswith(inside), report
 assert os.path.normcase(report["sowkit_file"]).startswith(inside), report  # its own copy, not the repo's
-assert report["operators"] == [True] * 12, report
+assert report["operators"] == [True] * 13, report
 assert report["monstey"] == [True, True, ["SoW Mod Kit"], True], report  # bundled, in the kit's tab
 assert report["relative"] == [True, True, True, True] and report["output"] and not report["warnings"], report
 assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation", "Textures", "Models", "Mod"], report
@@ -204,6 +261,9 @@ assert report["mod_add"] == ["FINISHED"] and report["mod_files"] == [["character
 assert report["mod_install"] == ["FINISHED"] and report["after_install"] == "MODDED", report  # ours wins
 assert report["mod_uninstall"] == ["FINISHED"] and report["after_uninstall"] == "SKELDATA", report
 assert report["list_restored"], report
+assert report["clip_into_library"] == ["FINISHED"], report
+assert report["extended"] == [["bind", "Kit_Original", "GEN_Kit_Clip"], "characters\\kitanim\\anim_lib.anix",
+                              [[500, "APPLYDAMAGE;"]]], report  # the library's own clip kept, the new one added
 assert report["open_texture"] == ["FINISHED"], report
 assert report["image"] == ["kit_d", [16, 16], "sRGB", "characters\\kit\\kit_d.tex", True, [0.0, 0.0, 1.0, 1.0]], report
 assert report["texture_to_mod"] == ["FINISHED"], report
