@@ -137,7 +137,8 @@ does it with a `custom <attacker clip> <victim clip>` line on its
 Finishers page. Status (2026-12-08): the first in-game try started the
 execution but both characters stood in the bind pose. The writer had the
 library's channel table out of the order the game keeps it in (see
-docs/game-notes.md); fixed, rebuilt, waiting for the next in-game try.
+docs/game-notes.md). Fixed and rebuilt: Double Stab plays in game
+(confirmed 2026-12-08).
 
 ## Tests
 
