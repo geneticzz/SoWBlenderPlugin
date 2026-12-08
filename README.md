@@ -131,6 +131,13 @@ python -I examples/double_stab.py <game folder> [output folder]
 
 ![Double Stab, side and front](examples/double_stab_sheet.jpg)
 
+New clips only play when an execution list names them. The game's lists
+are data, so something has to add the pair: the GENMem Shadow of War mod
+does it with a `custom <attacker clip> <victim clip>` line on its
+Finishers page. Status (2026-12-08): installed with the kit, the game loads
+both clips and finds them in Talion's and the orcs' animation sets; the
+execution itself has not been watched in game yet.
+
 ## Tests
 
 Plain Python, no test framework:

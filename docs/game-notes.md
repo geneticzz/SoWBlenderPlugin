@@ -200,6 +200,24 @@ game's files):
 - Execution choice is data: an attack's AnimationData names a
   Combat/AttackAnimOverride whose entries hold weighted clip pairs (attacker
   clip name, victim clip name).
+- To see which clips a paired move really plays: `SyncAction_Start`
+  (0xFB268) calls `SyncAction_Setup` (0xFB668), which calls
+  `CombatSync_Setup` from two places (likely one per side). Right after
+  its first call, at
+  0xFBAE9, RAX points at the clip name; at 0xFBB1A, AL says whether the
+  clip was found in the character's set.
+
+## Debugging the running game
+
+- The game patches `ntdll!DbgUiRemoteBreakin` with `ret`, so a debugger
+  that attaches gets no initial break and `DebugBreakProcess` does nothing.
+  Attaching itself works.
+- One of its threads is hidden from debuggers (`ThreadHideFromDebugger`).
+  Never put a hardware breakpoint on that thread: a hit nobody handles
+  crashes the game. Every other thread takes hardware breakpoints fine
+  (28,000 hits in 3 s on `AnimBank_FindClip` without trouble).
+- Before detaching, clear the debug registers on every thread (suspend,
+  clear, resume) or a later hit crashes the game.
 
 ## Blender
 
@@ -231,4 +249,6 @@ game's files):
 | 0x260548 | AnimBank_FindClip | finds a clip by name hash in a bank |
 | 0x190F3C | Character_GetAnimSet | a character's animation set |
 | 0xFBAC4 | CombatSync_Setup | sets up a paired attack |
+| 0xFB268 | SyncAction_Start | starts a paired move |
+| 0xFB668 | SyncAction_Setup | prepares a paired move, calls CombatSync_Setup |
 | 0x6D5B30 | SkeletonMap_Finish | pairs a part skeleton's bones with the base skeleton |
