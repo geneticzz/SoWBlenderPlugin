@@ -105,6 +105,9 @@ Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
   1024 x 2048. The kit treats a companion as part of a texture only when it
   is the same image a power of two larger, in the same format, and leaves
   the others alone. Which file the game shows then: not checked.
+- Checked in the game (December 2026): Talion's sword textures re-encoded by
+  the kit (gold tint, new mip levels in `.tex`, `.tex0` and `.texuhd`) show
+  in the world with their detail, and saves load normally.
 - The kit exchanges level data of the same size and format and keeps both
   headers as they are. Changing a texture's size would need the header
   fields above rewritten; not done yet.
