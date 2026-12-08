@@ -14,6 +14,52 @@ LINE = "..\\" + ARCHIVE  # entries are relative to x64; the game does not trim l
 BACKUP = ".modkit-backup"
 
 
+class GameRunning(OSError):
+    """The game of this folder is running. It keeps the archive index it read at start, so replacing the
+    archive now (Windows allows it) would make it read the new file at the old positions."""
+
+
+def game_running(root):
+    """Whether x64\\ShadowOfWar.exe of this game folder is running (Windows)."""
+    if os.name != "nt":
+        return False
+    import ctypes
+    import ctypes.wintypes as wt
+
+    class Entry(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("th32ProcessID", wt.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wt.DWORD), ("cntThreads", wt.DWORD),
+                    ("th32ParentProcessID", wt.DWORD), ("pcPriClassBase", wt.LONG), ("dwFlags", wt.DWORD),
+                    ("szExeFile", wt.WCHAR * 260)]
+
+    exe = os.path.normcase(os.path.abspath(os.path.join(root, "x64", "ShadowOfWar.exe")))
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    k32.OpenProcess.restype = wt.HANDLE
+    snapshot = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    entry = Entry()
+    entry.dwSize = ctypes.sizeof(entry)
+    found = False
+    more = k32.Process32FirstW(snapshot, ctypes.byref(entry))
+    while more and not found:
+        if entry.szExeFile.lower() == "shadowofwar.exe":
+            process = k32.OpenProcess(0x1000, False, entry.th32ProcessID)  # QUERY_LIMITED_INFORMATION
+            if process:
+                buffer = ctypes.create_unicode_buffer(1024)
+                size = wt.DWORD(len(buffer))
+                if k32.QueryFullProcessImageNameW(process, 0, buffer, ctypes.byref(size)):
+                    found = os.path.normcase(buffer.value) == exe
+                k32.CloseHandle(process)
+        more = k32.Process32NextW(snapshot, ctypes.byref(entry))
+    k32.CloseHandle(snapshot)
+    return found
+
+
+def _refuse_while_running(root):
+    if game_running(root):
+        raise GameRunning("close the game first: it is running from %s" % root)
+
+
 def _list(root):
     return os.path.join(root, "x64", "default.archcfg")
 
@@ -34,7 +80,8 @@ def installed(root):
 
 
 def install(root, files):
-    """files: {game path: bytes}. Replaces an earlier install of ours."""
+    """files: {game path: bytes}. Replaces an earlier install of ours. Refused while the game runs."""
+    _refuse_while_running(root)
     target = os.path.join(root, ARCHIVE)
     archive.write(target + ".tmp", files)
     os.replace(target + ".tmp", target)
@@ -51,6 +98,7 @@ def install(root, files):
 
 
 def uninstall(root):
+    _refuse_while_running(root)
     listed = _list(root)
     with open(listed, "rb") as f:
         lines = f.read().splitlines(keepends=True)

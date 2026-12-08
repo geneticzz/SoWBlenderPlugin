@@ -103,7 +103,8 @@ Talion's skeleton is `player_base.skel`, orcs use `orc_base.skel`.
    (in the extract folder) is what goes into the game; change it, or point
    the entry at another file, for example an exported library. Install
    writes the mod into the game, Uninstall takes it out again. Close the
-   game before either.
+   game before either: the kit refuses while that folder's game runs, since
+   the running game keeps the archive index it read at start.
 
 A paired move is two clips in one space: the victim's root (`Null`) at the
 origin, the attacker's placed against it. Import or animate both rigs at the

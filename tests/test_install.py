@@ -1,7 +1,9 @@
 """Self-check of sowkit.archive.write and sowkit.install.
 usage: test_install.py [game folder]  (or SOW_GAME; the game folder is only read)"""
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -86,6 +88,25 @@ with tempfile.TemporaryDirectory() as root:
     with open(os.path.join(gamedir, "x64", "default.archcfg"), "w", newline="") as f:
         f.write(original)
     archive.write(os.path.join(gamedir, "Base.Arch06"), {"characters\\a\\x.skel": b"game", "keep.txt": b"keep"})
+    # While the game of that folder runs (a stand-in: Windows' ping copied as x64\ShadowOfWar.exe), installing
+    # and uninstalling are refused: the running game keeps the archive index it read at start.
+    if os.name == "nt":
+        stand_in = os.path.join(gamedir, "x64", "ShadowOfWar.exe")
+        shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE"), stand_in)
+        running = subprocess.Popen([stand_in, "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL)
+        try:
+            assert install.game_running(gamedir)
+            for action in (lambda: install.install(gamedir, {"a.txt": b"a"}), lambda: install.uninstall(gamedir)):
+                try:
+                    action()
+                except install.GameRunning:
+                    pass
+                else:
+                    raise AssertionError("changed the mod while the game runs")
+        finally:
+            running.kill()
+            running.wait()
+        assert not install.game_running(gamedir) and not os.path.exists(os.path.join(gamedir, install.ARCHIVE))
     assert not install.installed(gamedir)
     install.install(gamedir, {"Characters\\A\\x.skel": b"mod"})
     install.install(gamedir, {"Characters\\A\\x.skel": b"mod"})  # a second install replaces, never adds a line
