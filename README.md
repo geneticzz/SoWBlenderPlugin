@@ -110,6 +110,23 @@ A paired move is two clips in one space: the victim's root (`Null`) at the
 origin, the attacker's placed against it. Import or animate both rigs at the
 world origin. The victim dies on the attacker's `APPLYDAMAGE` event.
 
+## Example: a new execution
+
+`examples/double_stab.py` builds "Double Stab", a new paired execution, from
+the motion of the game's BellyStab pair: Talion grabs the orc, stabs him,
+shoves him, stabs him again, then finishes him; the orc falls. Both clips
+share one new timeline with crossfaded cuts, the events (kill, blood,
+sounds, death, ragdoll) follow their motion, and the two clips are added to
+the game libraries the skeletons already list (`anix.extend`), so no
+skeleton changes. The script checks itself: the blade passes 10 cm from the
+orc's belly at both stabs, as in BellyStab's own stab.
+
+```
+python -I examples/double_stab.py <game folder> [output folder]
+```
+
+![Double Stab, side and front](examples/double_stab_sheet.jpg)
+
 ## Tests
 
 Plain Python, no test framework:
