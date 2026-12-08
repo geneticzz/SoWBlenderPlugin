@@ -112,6 +112,19 @@ Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
   headers as they are. Changing a texture's size would need the header
   fields above rewritten; not done yet.
 
+## Models (.mesh, MMSH 17)
+
+- The kit reads and writes models through the bundled Monstey Mesh
+  Publisher. A model imported without its `.skel` and written back through
+  Monstey's native export unchanged comes out byte for byte (checked on
+  `player_rangerswordt1.mesh`, 114,117 bytes).
+- Renaming the imported bones also renames their vertex groups, and Monstey
+  then treats the model as edited and rebuilds it (138,750 bytes for the same
+  sword). Keep Monstey's bone names (`Bone_HK_nnn`); each bone's `.skel` index
+  is in its `Monstey_native_source_index` property.
+- A model's skeleton sits next to it with the same name (for example
+  `player_rangerswordt1.skel`, 3 bones).
+
 ## Skeletons (.skel, SKEL 17)
 
 - 96-byte header (`<4s17I6f>`: [3] string table size, [7] library count,

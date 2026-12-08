@@ -1,0 +1,2 @@
+# The bundled Monstey Mesh Publisher stays byte for byte as released (its release-manifest.json hashes).
+blender_addon/sow_modkit/monstey/** -text

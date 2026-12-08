@@ -7,12 +7,12 @@ import bpy
 
 bl_info = {
     "name": "SoW Mod Kit",
-    "author": "GENMem",
-    "version": (0, 3, 0),
-    "blender": (5, 1, 0),
+    "author": "GENMem; bundles Monstey Mesh Publisher by Monstey",
+    "version": (0, 4, 0),
+    "blender": (5, 2, 0),
     "location": "View3D > Sidebar > SoW Mod Kit",
-    "description": "Shadow of War modding: game files, animation clips (.anix) onto rigs and back into game "
-                   "libraries",
+    "description": "Shadow of War modding: game files, textures, models, animation clips, and installing it all "
+                   "as a mod",
     "category": "Import-Export",
 }
 
@@ -150,6 +150,7 @@ class SowKitSettings(bpy.types.PropertyGroup):
     mod_index: bpy.props.IntProperty()
     texture_image: bpy.props.PointerProperty(type=bpy.types.Image, name="Texture",
                                              description="An image opened from a game texture")
+    model_path: bpy.props.StringProperty(name="Model", description="The game path of the model opened last")
 
 
 def _armature(context):
@@ -432,6 +433,71 @@ class SOWKIT_OT_mod_uninstall(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class SOWKIT_OT_open_model(bpy.types.Operator):
+    bl_idname = "sow_modkit.open_model"
+    bl_label = "Open model"
+    bl_description = "Import the chosen .mesh and its rig through Monstey Mesh Publisher"
+
+    @classmethod
+    def poll(cls, context):
+        s = context.scene.sow_modkit
+        return (hasattr(context.scene, "monstey_publisher") and 0 <= s.result_index < len(s.results)
+                and s.results[s.result_index].name.lower().endswith(".mesh"))
+
+    def execute(self, context):
+        s = context.scene.sow_modkit
+        path = s.results[s.result_index].name
+        try:
+            local = _extract(context, path)
+        except (OSError, ValueError, KeyError) as error:
+            self.report({"ERROR"}, "%s: %s" % (path, error))
+            return {"CANCELLED"}
+        monstey = context.scene.monstey_publisher
+        monstey.template_path = local
+        # Without its .skel: Monstey's bind check refuses some of the game's own skeletons over rounding noise.
+        # The bones keep Monstey's names; renamed bones (and vertex groups) make Monstey rebuild the model.
+        monstey.skeleton_path = ""
+        if bpy.ops.monstey_mesh.import_native() != {"FINISHED"} or monstey.native_rig is None:
+            self.report({"ERROR"}, "Monstey could not import %s (see its Report panel)" % _base(path))
+            return {"CANCELLED"}
+        s.model_path = path
+        self.report({"INFO"}, "%s: %d bones" % (_base(path), len(monstey.native_rig.data.bones)))
+        return {"FINISHED"}
+
+
+class SOWKIT_OT_model_to_mod(bpy.types.Operator):
+    bl_idname = "sow_modkit.model_to_mod"
+    bl_label = "Model to mod"
+    bl_description = ("Write the model as the game's .mesh into the extract folder's mod folder and add it to the "
+                      "mod: a custom model set in Monstey's Model step through Monstey's publish, otherwise the "
+                      "imported original (with your edits) through Monstey's native export")
+
+    @classmethod
+    def poll(cls, context):
+        monstey = getattr(context.scene, "monstey_publisher", None)
+        return bool(context.scene.sow_modkit.model_path and monstey and monstey.native_collection)
+
+    def execute(self, context):
+        s = context.scene.sow_modkit
+        custom = context.scene.monstey_publisher.custom_object is not None
+        try:
+            folder = os.path.join(_work_folder(context), "mod")
+            target = os.path.join(folder, _base(s.model_path))
+            os.makedirs(folder, exist_ok=True)
+            if os.path.exists(target):
+                os.remove(target)  # our own earlier output; Monstey never overwrites a file
+        except (OSError, ValueError) as error:
+            self.report({"ERROR"}, "Model to mod: %s" % error)
+            return {"CANCELLED"}
+        export = bpy.ops.export_scene.monstey_sow_mesh if custom else bpy.ops.export_scene.monstey_sow_native_mesh
+        if export(filepath=target) != {"FINISHED"} or not os.path.isfile(target):
+            self.report({"ERROR"}, "Monstey could not write %s (see its Report panel)" % _base(target))
+            return {"CANCELLED"}
+        _mod_set(s, s.model_path, target)
+        self.report({"INFO"}, "%s into the mod (%s)" % (_base(target), "custom model" if custom else "original"))
+        return {"FINISHED"}
+
+
 class SOWKIT_UL_files(bpy.types.UIList):
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         row = layout.row()
@@ -517,6 +583,28 @@ class SOWKIT_PT_textures(bpy.types.Panel):
         layout.operator("sow_modkit.texture_to_mod", icon="EXPORT")
 
 
+class SOWKIT_PT_models(bpy.types.Panel):
+    bl_label = "Models"
+    bl_space_type = "VIEW_3D"
+    bl_region_type = "UI"
+    bl_category = "SoW Mod Kit"
+    bl_parent_id = "SOWKIT_PT_main"
+
+    def draw(self, context):
+        s = context.scene.sow_modkit
+        layout = self.layout
+        if not hasattr(context.scene, "monstey_publisher"):
+            layout.label(text="Monstey Mesh Publisher is not registered", icon="ERROR")
+            return
+        layout.operator("sow_modkit.open_model", icon="MESH_DATA")
+        if s.model_path:
+            layout.label(text=s.model_path)
+        layout.label(text="Fit, weight and add cloth in the Monstey panels below", icon="INFO")
+        layout.operator("sow_modkit.model_to_mod", icon="EXPORT")
+        if _monstey is None:
+            layout.label(text="Using your standalone Monstey add-on", icon="INFO")
+
+
 class SOWKIT_PT_mod(bpy.types.Panel):
     bl_label = "Mod"
     bl_space_type = "VIEW_3D"
@@ -545,17 +633,43 @@ class SOWKIT_PT_mod(bpy.types.Panel):
 _classes = (SowKitPreferences, SowKitFile, SowKitModFile, SowKitSettings, SOWKIT_OT_import_clip,
             SOWKIT_OT_export_clip, SOWKIT_OT_find_files, SOWKIT_OT_extract_file, SOWKIT_OT_mod_add,
             SOWKIT_OT_mod_remove, SOWKIT_OT_mod_install, SOWKIT_OT_mod_uninstall, SOWKIT_OT_open_texture,
-            SOWKIT_OT_texture_to_mod, SOWKIT_UL_files, SOWKIT_UL_mod, SOWKIT_PT_main, SOWKIT_PT_files,
-            SOWKIT_PT_animation, SOWKIT_PT_textures, SOWKIT_PT_mod)
+            SOWKIT_OT_texture_to_mod, SOWKIT_OT_open_model, SOWKIT_OT_model_to_mod, SOWKIT_UL_files, SOWKIT_UL_mod,
+            SOWKIT_PT_main, SOWKIT_PT_files, SOWKIT_PT_animation, SOWKIT_PT_textures, SOWKIT_PT_models,
+            SOWKIT_PT_mod)
+
+_monstey = None  # the bundled Monstey Mesh Publisher, when the kit registered it
+
+
+def _register_monstey():
+    """The bundled Monstey Mesh Publisher (sow_modkit/monstey, unchanged), shown in the kit's tab. Its own
+    preferences are left out (they would sit on the kit's). A standalone Monstey that is already on is used
+    instead; one enabled after the kit refuses to register twice."""
+    global _monstey
+    if hasattr(bpy.types.Scene, "monstey_publisher"):
+        return
+    from . import monstey
+    from .monstey import runtime, ui
+    runtime.Monstey_CLASSES = tuple(cls for cls in runtime.Monstey_CLASSES
+                                    if not issubclass(cls, bpy.types.AddonPreferences))
+    for cls in vars(ui).values():
+        if isinstance(cls, type) and issubclass(cls, bpy.types.Panel) and hasattr(cls, "bl_category"):
+            cls.bl_category = "SoW Mod Kit"
+    monstey.register()
+    _monstey = monstey
 
 
 def register():
     for cls in _classes:
         bpy.utils.register_class(cls)
     bpy.types.Scene.sow_modkit = bpy.props.PointerProperty(type=SowKitSettings)
+    _register_monstey()
 
 
 def unregister():
+    global _monstey
+    if _monstey is not None:
+        _monstey.unregister()
+        _monstey = None
     del bpy.types.Scene.sow_modkit
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

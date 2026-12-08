@@ -1,5 +1,5 @@
 """The packaged add-on registers in a real Blender, separate from any open one.
-usage: test_addon.py <blender.exe>"""
+usage: test_addon.py <blender.exe> [game folder]  (the game folder is only read)"""
 import json
 import os
 import subprocess
@@ -14,11 +14,13 @@ PROBE = r'''
 import json, os, struct, sys, warnings
 import addon_utils
 import bpy
-root, work = sys.argv[sys.argv.index("--") + 1:][:2]
+root, work, real_game = (sys.argv[sys.argv.index("--") + 1:] + [""])[:3]
 sys.path.insert(0, root)
 addon_utils.enable("sow_modkit", default_set=True)
 import sow_modkit
 from sowkit import anix
+# The bundled Monstey Mesh Publisher: registered inside the kit, its panels in the kit's tab.
+monstey_panels = [c for c in bpy.types.Panel.__subclasses__() if getattr(c, "bl_idname", "").startswith("MONSTEY_PT")]
 s = bpy.context.scene.sow_modkit
 props = s.bl_rna.properties
 paths = ("skeleton_path", "library_path", "export_path", "work_folder")
@@ -32,7 +34,11 @@ report = {
     "sowkit_file": anix.__file__,
     "operators": [hasattr(bpy.ops.sow_modkit, n) for n in ("import_clip", "export_clip", "find_files", "extract_file",
                                                             "mod_add", "mod_remove", "mod_install", "mod_uninstall",
-                                                            "open_texture", "texture_to_mod")],
+                                                            "open_texture", "texture_to_mod", "open_model",
+                                                            "model_to_mod")],
+    "monstey": [hasattr(bpy.ops.monstey_mesh, "import_native"), sow_modkit._monstey is not None,
+                sorted({c.bl_category for c in monstey_panels if c.is_registered}),
+                os.path.normcase(sys.modules["sow_modkit.monstey"].__file__).startswith(os.path.normcase(root))],
     "relative": [props[n].is_path_supports_blend_relative for n in paths],
     "output": props["export_path"].is_path_output,
     "warnings": [str(w.message) for w in caught],
@@ -123,8 +129,40 @@ for name in ("characters\\kit\\kit_d.tex", "characters\\kit\\kit_d.tex0"):
                           for i, level in enumerate(t.levels)])
 bpy.ops.sow_modkit.mod_uninstall()
 
+# A model from the real game, when its folder is given: open it through Monstey and put it into the mod
+# unchanged; the file must come out byte for byte as the game's. The bones keep Monstey's names: renamed
+# bones (and with them the vertex groups) make Monstey treat the model as edited and rebuild it.
+if real_game:
+    from sowkit import game as sowgame2
+    bpy.context.preferences.addons["sow_modkit"].preferences.game_folder = real_game
+    real = sowgame2.Game(real_game)
+    mesh = "characters\\modelweapons\\player\\1h_sword\\rangersword\\player_rangerswordt1.mesh"
+    s.search = "\\\\player_rangerswordt1\\.mesh$"
+    bpy.ops.sow_modkit.find_files()
+    s.result_index = [r.name for r in s.results].index(mesh)
+    s.mod_files.clear()
+    report["open_model"] = list(bpy.ops.sow_modkit.open_model())
+    rig = bpy.context.scene.monstey_publisher.native_rig
+    report["model_bones"] = [all(b.name.startswith("Bone_HK_") for b in rig.data.bones), len(rig.data.bones)]
+    report["model_to_mod"] = list(bpy.ops.sow_modkit.model_to_mod())
+    entry = [m for m in s.mod_files if m.name == mesh]
+    report["model_mod"] = [len(entry), open(bpy.path.abspath(entry[0].source), "rb").read() == real.read(mesh)
+                           if entry else None]
+
 addon_utils.disable("sow_modkit", default_set=True)
-report["unregistered"] = not hasattr(bpy.types.Scene, "sow_modkit")
+report["unregistered"] = not hasattr(bpy.types.Scene, "sow_modkit") and not hasattr(bpy.types.Scene, "monstey_publisher")
+
+# Next to a standalone Monstey (enabled first): the kit uses it and registers no second copy.
+import shutil
+shutil.copytree(os.path.join(root, "sow_modkit", "monstey"), os.path.join(root, "monstey_mesh_publisher"))
+addon_utils.enable("monstey_mesh_publisher", default_set=True)
+standalone = hasattr(bpy.types.Scene, "monstey_publisher")
+addon_utils.enable("sow_modkit", default_set=True)
+report["coexist"] = [standalone, sys.modules["sow_modkit"]._monstey is None,
+                     hasattr(bpy.ops.sow_modkit, "open_model"), bpy.types.MONSTEY_PT_publisher.bl_category]
+addon_utils.disable("sow_modkit", default_set=True)
+report["coexist_standalone_kept"] = hasattr(bpy.types.Scene, "monstey_publisher")
+addon_utils.disable("monstey_mesh_publisher", default_set=True)
 print("PROBE " + json.dumps(report))
 '''
 
@@ -137,8 +175,10 @@ with tempfile.TemporaryDirectory() as work:
     probe = os.path.join(work, "probe.py")
     with open(probe, "w") as f:
         f.write(PROBE)
+    real_game = sys.argv[2] if len(sys.argv) > 2 else ""
     run = subprocess.run([blender, "--background", "--factory-startup", "--python-exit-code", "1",
-                          "--python", probe, "--", root, work], capture_output=True, text=True, timeout=300)
+                          "--python", probe, "--", root, work, real_game], capture_output=True, text=True,
+                         timeout=600)
     lines = [line for line in run.stdout.splitlines() if line.startswith("PROBE ")]
     assert run.returncode == 0 and lines, run.stdout[-2000:] + run.stderr[-2000:]
     report = json.loads(lines[-1][6:])
@@ -147,9 +187,10 @@ inside = os.path.normcase(os.path.join(root, "sow_modkit"))
 assert report["name"] == "SoW Mod Kit", report
 assert os.path.normcase(report["addon_file"]).startswith(inside), report
 assert os.path.normcase(report["sowkit_file"]).startswith(inside), report  # its own copy, not the repo's
-assert report["operators"] == [True] * 10, report
+assert report["operators"] == [True] * 12, report
+assert report["monstey"] == [True, True, ["SoW Mod Kit"], True], report  # bundled, in the kit's tab
 assert report["relative"] == [True, True, True, True] and report["output"] and not report["warnings"], report
-assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation", "Textures", "Mod"], report
+assert report["panels"] == ["SoW Mod Kit", "Game files", "Animation", "Textures", "Models", "Mod"], report
 assert report["find"] == ["FINISHED"], report
 assert sorted(report["results"]) == [["characters\\kit\\kit_base.skel", "Kit.Arch06"],
                                      ["characters\\kit\\kit_clips.anix", "Kit.Arch06"],
@@ -169,4 +210,10 @@ assert report["texture_to_mod"] == ["FINISHED"], report
 assert report["texture_mod"] == ["characters\\kit\\kit_d.tex", "characters\\kit\\kit_d.tex0"], report
 assert report["red"] == [[[255, 0, 0, 255]] * 4, [[255, 0, 0, 255]] * 2], report  # every level of both files
 assert report["unregistered"], report
-print("addon: ok (registered in Blender)")
+assert report["coexist"] == [True, True, True, "Monstey"] and report["coexist_standalone_kept"], report
+if real_game:
+    assert report["open_model"] == ["FINISHED"] and report["model_bones"] == [True, 3], report  # names kept
+    assert report["model_to_mod"] == ["FINISHED"] and report["model_mod"] == [1, True], report  # byte for byte
+    print("addon: ok (registered in Blender; a game model opened and written back unchanged)")
+else:
+    print("addon: ok (registered in Blender; no game folder given, skipped the game model)")

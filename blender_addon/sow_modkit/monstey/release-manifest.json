@@ -1,0 +1,127 @@
+{
+  "version": "0.2.0",
+  "name": "Monstey Mesh Publisher",
+  "minimum_blender": [
+    5,
+    2,
+    0
+  ],
+  "native_formats": [
+    "MMSH17",
+    "SKEL17"
+  ],
+  "game_assets_included": false,
+  "external_python_required": false,
+  "files": [
+    {
+      "path": "__init__.py",
+      "bytes": 1227,
+      "sha256": "bee0e3f731b65cf9d80c5a0ce086b9a4aa15b588fe1b5bcf5ef0abc6e32aaa9c"
+    },
+    {
+      "path": "backend.py",
+      "bytes": 2842,
+      "sha256": "c154f46a77b40b297a8889ce884778ec89f666ea012dc2232c9701969c153f3a"
+    },
+    {
+      "path": "binding.py",
+      "bytes": 13752,
+      "sha256": "52c2df0a2e43bbfdb751083436a953bf525d65391943bfacc8265e27ae52f3ba"
+    },
+    {
+      "path": "cloth.py",
+      "bytes": 28459,
+      "sha256": "d606740265369daf5ade5a20fefc72b12ca091e18661eae403c8938253fac575"
+    },
+    {
+      "path": "engine/__init__.py",
+      "bytes": 34,
+      "sha256": "fb96d593d43d0558f836e7ae8695d60233545e044c24a39fe9b8f4a07e54c0cb"
+    },
+    {
+      "path": "engine/LICENSE-MIT.txt",
+      "bytes": 1085,
+      "sha256": "47b21919e087ac4a1d5f6bd58b2ad7006c0171d2a45a4087ceb0035d26df2011"
+    },
+    {
+      "path": "engine/monstey_converter/__init__.py",
+      "bytes": 22,
+      "sha256": "667d4a15b970b851e20d17510224670c14646cfb6d5a1e388ca6b9cc6da8bf41"
+    },
+    {
+      "path": "engine/monstey_converter/__main__.py",
+      "bytes": 64,
+      "sha256": "666f70d3a558581ed4475281c69455ef1af5aabe47a745becc940cecfe122b7f"
+    },
+    {
+      "path": "engine/monstey_converter/cli.py",
+      "bytes": 3643,
+      "sha256": "b983dfd5f87d08156952f0f239a1a035e10004efda79277bb49da7f426511268"
+    },
+    {
+      "path": "engine/monstey_converter/converter.py",
+      "bytes": 22836,
+      "sha256": "dad68d5e19b5de650efdb60c3c75c316001d394b01d9415a4d8232b65eaaad17"
+    },
+    {
+      "path": "engine/monstey_converter/gltf.py",
+      "bytes": 21120,
+      "sha256": "cb75db7503d016eff806841e6c362d3a9fa5ba7d0a278f548b4ce66d784637e8"
+    },
+    {
+      "path": "engine/monstey_converter/native_cloth.py",
+      "bytes": 89866,
+      "sha256": "f3961191be3ad12db872ceb42815147ae7e1017c7593f4fb002f008fe4dea2bb"
+    },
+    {
+      "path": "engine/monstey_converter/native_mesh.py",
+      "bytes": 26397,
+      "sha256": "7ef2e8c018929f0353369f87d16a57d397f045f61e77f7237e4d613470f25c61"
+    },
+    {
+      "path": "engine/monstey_converter/native_rig.py",
+      "bytes": 10886,
+      "sha256": "d5b7e0e53922dc50aa4a76459e8eed90ddd4bde007ee1b2feaef906416c0d6b5"
+    },
+    {
+      "path": "importer.py",
+      "bytes": 15315,
+      "sha256": "13a6579929f317b55eccd0c4263a0e762701c057b9cab246649745356427740f"
+    },
+    {
+      "path": "LICENSE.txt",
+      "bytes": 35821,
+      "sha256": "0b383d5a63da644f628d99c33976ea6487ed89aaa59f0b3257992deac1171e6b"
+    },
+    {
+      "path": "native_io.py",
+      "bytes": 23755,
+      "sha256": "7f48522ff8903d8a8556ef5586000b2998698c257daca1f90e3b35d12568d918"
+    },
+    {
+      "path": "publisher.py",
+      "bytes": 23179,
+      "sha256": "d9e4a8ed727ee6c1cabca4e4b037bd78a9ff578b7a242c70d7b7b04b25fbc046"
+    },
+    {
+      "path": "README.md",
+      "bytes": 22339,
+      "sha256": "50268b3f7a13ce3dad02938bc7eb49b770ae4855168963c91be6522c6216f376"
+    },
+    {
+      "path": "rig_display.py",
+      "bytes": 8012,
+      "sha256": "35ed642a77dbfde5eb5677ddd9b99507ecfb323d9b9c261cdb811f739b6d33f3"
+    },
+    {
+      "path": "runtime.py",
+      "bytes": 27778,
+      "sha256": "9d571d923b036d6f42b1d6156fe536d333dfa6652ee0c0d31bc80ce99e0587e9"
+    },
+    {
+      "path": "ui.py",
+      "bytes": 32364,
+      "sha256": "12727168d0cb40d2dc3566d43a146ffc3d271fa895e12e66a1da9039a680c797"
+    }
+  ]
+}

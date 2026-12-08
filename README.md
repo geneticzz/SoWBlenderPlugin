@@ -40,9 +40,13 @@ addresses) is in [docs/game-notes.md](docs/game-notes.md).
   every segment under 64 KiB and reads its own output back before returning.
 - `sowkit/pose.py` evaluates a clip at a time and composes the bones into
   global transforms. Clips store each bone relative to its parent.
-- `blender_addon/sow_modkit` is the Blender add-on (panel, import, export).
-- `build_addon.py` packs the add-on with its own copy of `sowkit` into
-  `build/sow_modkit_addon.zip`.
+- `blender_addon/sow_modkit` is the Blender add-on (panels and operators).
+- `blender_addon/sow_modkit/monstey` is Monstey Mesh Publisher 0.2.0 by
+  Monstey, bundled unchanged (every file matches its release manifest). The
+  kit registers it in its own tab; it reads and writes models (`.mesh`,
+  MMSH 17), fits custom models, transfers weights and builds cloth.
+- `build_addon.py` packs the add-on, the bundled Monstey and its own copy of
+  `sowkit` into `build/sow_modkit_addon.zip`.
 
 ## Getting the game files
 
@@ -64,8 +68,7 @@ path = g.find(r"\\player_base\.skel$")[0]  # 'characters\\modelcharacters\\playe
 open("player_base.skel", "wb").write(g.read(path))
 ```
 
-Talion's skeleton is `player_base.skel`, orcs use `orc_base.skel`. Rigs with meshes come from Monstey Mesh Publisher (import
-the `.mesh` without its `.skel`, then name the bones from the `.skel`).
+Talion's skeleton is `player_base.skel`, orcs use `orc_base.skel`.
 
 ## In Blender
 
@@ -87,7 +90,16 @@ the `.mesh` without its `.skel`, then name the bones from the `.skel`).
    reload it, keeping its size. Texture to mod encodes it back into every
    file of the texture (new mip levels, same sizes and format), writes them
    to the extract folder's `mod` folder and adds them to the mod.
-6. Mod: pick a file in "Game files" and press Add to mod. Its local copy
+6. Models: pick a `.mesh` in "Game files" and press Open model. Monstey
+   imports it with its rig (without its `.skel`; the bones keep Monstey's
+   names, since renamed bones make Monstey rebuild the model). Edit it, or
+   bring in your own model and fit and weight it in the Monstey Mesh
+   Publisher panels of the same tab. Model to mod writes the `.mesh` through
+   Monstey (your own model through its publish, otherwise the original with
+   your edits through its native export; unchanged, that gives the game's
+   file byte for byte) and adds it to the mod. Remove a standalone Monstey
+   add-on; if it is on, the kit uses it instead of its bundled copy.
+7. Mod: pick a file in "Game files" and press Add to mod. Its local copy
    (in the extract folder) is what goes into the game; change it, or point
    the entry at another file, for example an exported library. Install
    writes the mod into the game, Uninstall takes it out again. Close the
@@ -123,14 +135,17 @@ open, and runs find, extract and install on a small fake game folder.
 
 ## License
 
-GPL-3.0 (see `LICENSE`). The kit will bundle code from Monstey Mesh
-Publisher, whose Blender add-on is GPL-3.0.
+GPL-3.0 (see `LICENSE`). The kit bundles Monstey Mesh Publisher by Monstey:
+its Blender add-on is GPL-3.0 (`blender_addon/sow_modkit/monstey/LICENSE.txt`),
+its converter engine MIT (`.../monstey/engine/LICENSE-MIT.txt`). Thanks to
+Monstey for the model work.
 
 ## Not covered yet
 
 - Textures in other formats (BC4, BC5, BC6H, BC7, R16), cube maps, texture
   arrays, and changing a texture's size.
-- Armor and other meshes (`.mesh`, MMSH 17).
+- An edited model checked in the game (the round trip is exact; a changed
+  model's first in-game test is pending).
 - Animations from other sources (Mixamo FBX) onto the game's rigs.
 - Codecs the specification does not describe (AV01, CAF4, UA*/US* families):
   their tracks are skipped on import.
