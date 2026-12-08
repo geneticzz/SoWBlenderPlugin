@@ -145,8 +145,6 @@ Monstey for the model work.
 
 - Textures in other formats (BC4, BC5, BC6H, BC7, R16), cube maps, texture
   arrays, and changing a texture's size.
-- An edited model checked in the game (the round trip is exact; a changed
-  model's first in-game test is pending).
 - Animations from other sources (Mixamo FBX) onto the game's rigs.
 - Codecs the specification does not describe (AV01, CAF4, UA*/US* families):
   their tracks are skipped on import.

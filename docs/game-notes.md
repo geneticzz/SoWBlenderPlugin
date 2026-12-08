@@ -124,6 +124,10 @@ Read by `ArchCfg_Load` (0x1203BC0) and `ArchCfg_ParseLines` (0x1203A98):
   is in its `Monstey_native_source_index` property.
 - A model's skeleton sits next to it with the same name (for example
   `player_rangerswordt1.skel`, 3 bones).
+- Checked in the game (December 2026): all 28 of Talion's sword models,
+  scaled by 1.3 in Blender and written through Monstey's native export (with
+  a recalculated tangent frame), show in the world; the sheathed blade
+  sticks out of its unchanged scabbard. Saves load normally.
 
 ## Skeletons (.skel, SKEL 17)
 
