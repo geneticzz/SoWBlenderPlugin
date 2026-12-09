@@ -8,7 +8,7 @@ import bpy
 bl_info = {
     "name": "SoW Mod Kit",
     "author": "GENMem; bundles Monstey Mesh Publisher by Monstey",
-    "version": (0, 4, 0),
+    "version": (0, 1, 0),
     "blender": (5, 2, 0),
     "location": "View3D > Sidebar > SoW Mod Kit",
     "description": "Shadow of War modding: game files, textures, models, animation clips, and installing it all "
