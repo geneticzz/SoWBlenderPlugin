@@ -12,6 +12,8 @@ Stab", below).
 - [What you need](#what-you-need)
 - [Install the add-on](#install-the-add-on)
 - [The basics: game files and your mod](#the-basics-game-files-and-your-mod)
+- [Finding things](#finding-things): skeletons, bodies, weapons, textures,
+  animation libraries
 - [Change a texture](#change-a-texture)
 - [Change or replace a model](#change-or-replace-a-model)
 - [Make an animation](#make-an-animation)
@@ -61,8 +63,8 @@ Everything starts in two panels of the tab: **Game files** and **Mod**.
    one that holds `x64` and the `.arch06` files). It is remembered.
 2. Set **Extract to**. The default is a folder next to your `.blend`, so
    save the `.blend` first, or choose a folder.
-3. Type part of a file's path into the search field and press **Find**.
-   Regular expressions work too. The list shows each file's full game path
+3. Type what you are looking for into the search field and press **Find**,
+   for example `player_base.skel`. The list shows each file's full game path
    and the archive the game takes it from. At most 500 results are shown.
 4. Pick a file and press **Extract**. It is copied to the extract folder
    under its file name. Nothing in the game folder is touched.
@@ -71,6 +73,9 @@ Game files have folder paths, for example
 `characters\modelcharacters\player\base\player_base.skel`. The same file name
 can exist in several folders and several archives. The kit always shows the
 copy the game would load.
+
+What to type to find a skeleton, a body, a weapon, a texture or an animation
+library is in [Finding things](#finding-things).
 
 ### Your mod
 
@@ -104,10 +109,200 @@ Things to know:
 - Test a mod by loading a save, not only in the main menu. A broken file can
   pass the menu and hang the loading screen.
 
+## Finding things
+
+### How the search works
+
+The search looks at every file's full game path and ignores upper and lower
+case. You can type:
+
+- part of a name: `player_base.skel`
+- a folder, typed or pasted with its backslashes: `orcs\bodies`
+- a pattern: `.` stands for any one character, `.*` for any run of
+  characters, `$` for the end of the path. `orcs.bodies.*mesh$` finds every
+  `.mesh` below `orcs\bodies`.
+
+Read the full path before you pick. `orc_sync_chordkill.anix`, for example,
+finds two files, and one of them belongs to another character
+(`blade\blade_sync_chord\bl_orc_sync_chordkill.anix`).
+
+### What is there
+
+The game has about 425,000 files. Most of them are packed bundles (`.bndl`,
+`.embb`), which the kit does not open. What the kit works on:
+
+| Kind | Ending | Files | Search for all |
+|---|---|---|---|
+| Models | `.mesh` | 348 | `.mesh$` |
+| Skeletons | `.skel` | 381 | `.skel$` |
+| Animation libraries | `.anix` | 1,666 | `.anix$` |
+| Textures | `.tex` | 14,147 | `.tex$` |
+
+Not every model of the game is there as a file of its own. Talion has 10
+armors and 9 cloaks as `.mesh`, not every set. What the search does not
+find, the kit cannot change.
+
+The folders:
+
+```
+characters\modelcharacters\<who>\       bodies, heads, armor, cloaks; the skeleton in base\
+characters\modelweapons\<who>\<kind>\   weapons: 1h_sword, 1h_dagger, 1h_blunt, 2h_ranged (bows), shields
+characters\animationcharacters\<who>\   animation libraries
+interface\                              menus; the credits are interface\bundles\credits\credits_1.cred
+```
+
+`<who>` is `player` (Talion), `orcs`, `ologhai`, `eltariel`, `gondorians`
+and so on. The names differ a little between models and animations (models
+`ologhai`, animations `olog`). The animation folders `player_dcbl` and
+`player_dcbr` belong to the two story expansions (Eltariel and Baranor).
+
+### Skeletons
+
+A character's skeleton is the `..._base.skel` in the `base` folder of its
+models. Search `_base.skel` to see all 21 of them.
+
+| Character | Search | Path | Bones |
+|---|---|---|---|
+| Talion | `player_base.skel` | `characters\modelcharacters\player\base\player_base.skel` | 128 |
+| Orcs | `orc_base.skel` | `characters\modelcharacters\orcs\base\orc_base.skel` | 100 |
+
+The same list has `ologhai_base`, `eltariel_base`, `goblin_base`,
+`nazgul_base`, `troll_base`, `warg_base`, `balrog_base`, `fellbeast_base`
+and `gondorian_soldier_base`. Only Talion's and the orcs' have been through
+the kit's animation tools.
+
+Two things that mislead:
+
+- The Talion you play uses `player_base.skel`. There is also a
+  `talion_base.skel`. We have not used it.
+- Most of the 381 `.skel` files are small ones next to a weapon, a cloak or
+  a head. They belong to that piece. For animations you want the `_base`
+  one.
+
+### Bodies to animate on
+
+Search `player\bodies` or `orcs\bodies` and pick a `.mesh`. These fit their
+skeleton:
+
+| Body | Path below `characters\modelcharacters\` | Bones of the skeleton |
+|---|---|---|
+| Talion | `player\bodies\body_talion\player_body_talion.mesh` | 128 of 128 |
+| Dark Talion | `player\bodies\body_darktalion\player_body_darktalion.mesh` | 128 of 128 |
+| Celebrimbor | `player\bodies\body_celebrimbor\player_body_celebrimbor_pc.mesh` | 128 of 128 |
+| Orc, `buff` build | `orcs\bodies\body001\orc_buff_body001.mesh` | 76 of 100 |
+| Orc, `slim` build | `orcs\bodies\body001\orc_slim_body001.mesh` | 76 of 100 |
+| Orc, `stk` build | `orcs\bodies\body001\orc_stk_body001v2.mesh` | 76 of 100 |
+
+The `..._lod.mesh` files next to them are low-detail versions.
+`playergraft_eltarielcele_body.mesh` in Celebrimbor's folder does not fit
+`player_base.skel` (9 of its 98 bones are not in it).
+
+### Weapons, armor and other models
+
+| What | Search | Found |
+|---|---|---|
+| Talion's weapons | `modelweapons.player.*mesh$` | 43 |
+| Swords, all characters | `1h_sword.*mesh$` | 30 |
+| Talion's armor | `player.armor.*mesh$` | 10 |
+| Talion's cloaks | `player.cloaks.*mesh$` | 9 |
+| Orc parts: bodies, heads, armor, hair | `modelcharacters.orcs.*mesh$` | 183 |
+
+A model's name is its set plus a variant: `player_rangerswordt1.mesh`,
+`player_rangerswordt2.mesh`.
+
+### A model's textures
+
+A model's files sit together in one folder under one name. Search the name
+without its ending, for example `rangerswordt1`, and you get the `.mesh`,
+its material (`.mat`), its own small `.skel` and its textures:
+
+- `..._d.tex` is the colour.
+- `..._n.tex` is the normal map.
+- `..._s.tex` and `..._m.tex` are further maps of the material. We have not
+  worked out what each one does.
+
+A texture comes as up to three files: the `.tex`, and bigger versions of the
+same image in `.tex0` and `.texuhd`. Always pick the `.tex`. The kit takes
+care of the other two.
+
+Some textures are not named after the model. The orc bodies' textures, for
+example, start with `orc_body001_`, whichever build the body is. Where a
+model has a `.mat` file, that names the exact textures: extract it and open
+it in a text editor. It is a binary file, but the texture paths in it are
+readable. Talion's body folder holds no textures and no `.mat` at all. We
+have not looked up where his are.
+
+### Animation libraries
+
+Talion's libraries are in `characters\animationcharacters\player\`, the
+orcs' in `characters\animationcharacters\orcs\`. Paste one of the two paths
+into the search. The folder names below them say what is inside:
+
+| Folder | Libraries | What |
+|---|---|---|
+| `player\pl_combat` | 53 | fighting |
+| `player\pl_movement` | 27 | moving around |
+| `player\pl_ranged` | 13 | the bow |
+| `player\pl_sync_chord` | 10 | executions |
+| `player\pl_sync_stealth` | 6 | stealth kills |
+| `orcs\orc_sync_chord` | 17 | the orcs' side of executions, and orcs killing each other |
+
+`sync` in a name means a paired move: two characters, one clip each.
+
+To see the clips of a library, press **Extract** on it and open the **Clip**
+list in the **Animation** panel.
+
+Talion's executions, in `player\pl_sync_chord\`:
+
+| Library | Clips | Enemy |
+|---|---|---|
+| `pl_sync_chordkill_front.anix` | 14 | standing, from the front |
+| `pl_sync_chordkill_back.anix` | 8 | standing, from behind |
+| `pl_sync_chordkill_grnd.anix` | 16 | on the ground |
+| `pl_sync_chordkill_brutal.anix` | 13 | brutal executions |
+| `pl_sync_chordkill_fatal.anix` | 12 | clips named `Fatal...` |
+| `pl_sync_chordkill_fatal_grnd.anix` | 11 | the same, on the ground |
+| `pl_sync_chordkill_resist.anix` | 13 | the enemy resists |
+| `pl_sync_chordkill_immune.anix` | 9 | the enemy is immune |
+| `pl_sync_instakill_bow.anix` | 7 | with the bow |
+
+The orc's half of each execution is in `orcs\orc_sync_chord\`:
+`orc_sync_chordkill.anix` (23 clips, front and back),
+`orc_sync_chordkill_grnd.anix` (16), `..._brutal.anix` (13),
+`..._fatal.anix` (13) and `..._fatal_grnd.anix` (11). Files ending in
+`_dcbl` or `_dcbr` belong to the expansions.
+
+The two clips of a pair have the same name with the first two parts
+swapped: `PL_Bip_Sync_InstaKill_F_BellyStab` is Talion's,
+`Bip_PL_Sync_InstaKill_F_BellyStab` the orc's. 71 of Talion's 90 execution
+clips have a partner named exactly like that. In these names `_F_` is from
+the front, `_B_` from behind and `_Gr_` on the ground.
+
+To find the library of a clip you only know by name, use the short script
+in [Without Blender](#without-blender).
+
+### Which library can take a new clip
+
+Two things have to be true:
+
+1. **The character's skeleton lists the library.** Talion's lists every
+   library in `animationcharacters\player\` except one. The orcs' lists only
+   92 of the 905 in `animationcharacters\orcs\`: almost nothing in
+   `orc_presentations` is on it. Stay out of that folder.
+2. **The kit can rewrite it.** It can for 136 of Talion's 171 listed
+   libraries and for 63 of the orcs' 92. All ten in `pl_sync_chord` work,
+   and 15 of the 17 in `orc_sync_chord` (not `orc_sync_chordkill_fatal.anix`
+   and `orc_sync_chordkill_fatal_dcbl.anix`). When it cannot, **Clip into
+   game library** says why and changes nothing.
+
+Seen working in the game: `pl_sync_chordkill_front.anix` and
+`orc_sync_chordkill.anix`.
+
 ## Change a texture
 
-1. In **Game files**, find the texture. Diffuse textures end in `_d.tex`,
-   for example search `rangerswordt1_d`. Pick the `.tex`.
+1. In **Game files**, search the model's name, for example `rangerswordt1`,
+   and pick its colour texture, `player_rangerswordt1_d.tex` (see
+   [A model's textures](#a-models-textures)).
 2. In **Textures**, press **Open texture**. The kit builds the image at the
    largest size the game has (the game keeps bigger versions in `.tex0` and
    `.texuhd` files next to the `.tex`), saves it as a PNG in the extract
@@ -128,7 +323,10 @@ are in the same tab, below the kit's own.
 
 **Edit a game model (same vertices and faces):**
 
-1. In **Game files**, find the model, for example `rangerswordt1.mesh`.
+1. In **Game files**, find the model, for example search
+   `rangerswordt1.mesh` (see
+   [Weapons, armor and other models](#weapons-armor-and-other-models) for
+   more searches).
 2. In **Models**, press **Open model**. The model and its rig appear.
 3. Edit it: move vertices, scale it, change UVs. Do not add or delete
    vertices, and do not rename the bones.
@@ -160,12 +358,19 @@ all of that library's own clips. That way nothing else has to change.
 
 ### 1. Get a rig
 
-1. In **Game files**, find the body model and press **Open model** (panel
-   **Models**):
-   - Talion: `player_body_talion.mesh`
-   - an orc: `orc_buff_body001.mesh`
-2. Find the skeleton (`player_base.skel` or `orc_base.skel`) and press
-   **Extract**. It lands in the **Skeleton** field at the top of the tab.
+1. In **Game files**, search the body model, pick it and press **Open
+   model** (panel **Models**):
+   - Talion: search `player_body_talion.mesh`
+   - an orc: search `orc_buff_body001.mesh`
+
+   Other bodies that work are listed in
+   [Bodies to animate on](#bodies-to-animate-on).
+2. Search the skeleton, pick it and press **Extract**. It lands in the
+   **Skeleton** field at the top of the tab.
+   - Talion: search `player_base.skel`
+   - an orc: search `orc_base.skel`
+
+   Each of these four searches finds exactly one file.
 3. Click the rig to make it the active object. Open model names it "Monstey
    Native Rig".
 
@@ -179,10 +384,14 @@ the rig is which bone of the skeleton.
 Starting from a clip of the game is the easy way: you get the timing, the
 starting pose and the events for free.
 
-1. Find a library, for example `pl_sync_chordkill_front.anix` (Talion's
-   front executions), and press **Extract**. It lands in the **Library**
-   field of the **Animation** panel.
-2. Choose a **Clip** and press **Import clip**. The clip is now an action on
+1. Search a library, pick it and press **Extract**. It lands in the
+   **Library** field of the **Animation** panel. For Talion's front
+   executions search `player\pl_sync_chord` and pick
+   `pl_sync_chordkill_front.anix`. For the orcs' side search
+   `orcs\orc_sync_chord` and pick `orc_sync_chordkill.anix`.
+   [Animation libraries](#animation-libraries) lists what else there is.
+2. Choose a **Clip**, for example `PL_Bip_Sync_InstaKill_F_BellyStab`, and
+   press **Import clip**. The clip is now an action on
    the rig. The scene is set to 30 fps and to the clip's frame range.
 3. Change the animation, or animate from scratch with the usual Blender
    tools. Constraints and IK are fine: the kit exports the final pose of
@@ -199,8 +408,9 @@ or add them, open the Action Editor and turn on Marker > Show Pose Markers.
 2. Make the rig the active object. Check the Skeleton field.
 3. In **Animation**, type a **Clip name**: letters, digits and `_`, at most
    47 characters, and not a name the library already has.
-4. In **Game files**, pick the library the clip should go into (the same
-   `.anix` you imported from is a good choice).
+4. In **Game files**, pick the library the clip should go into. The same
+   `.anix` you imported from is a good choice. Not every library works:
+   see [Which library can take a new clip](#which-library-can-take-a-new-clip).
 5. Press **Clip into game library**. The kit adds your clip to that library
    and puts the library into the mod.
 6. Close the game, press **Install**.
@@ -237,7 +447,9 @@ GEN_PL_Bip_Sync_InstaKill_F_DoubleStab
   the enemy lies on the ground, otherwise he stands. The last single letter
   between underscores is the side: `_F_` front, `_B_` back, `_L_` left,
   `_R_` right. No letter means front. A standing enemy only has front and
-  back.
+  back. Careful: the game's own ground clips say `_Gr_`, but this file
+  wants `_KD_`. So name a ground execution like
+  `GEN_PL_Bip_Sync_InstaKill_KD_F_MyMove`.
 
 Start the game, load a save and look into the newest log in
 `x64\plugins\logs`. `Your own pair ...: both clips found, playable` means
@@ -307,6 +519,26 @@ data = own.read(path)                        # the file's bytes
 install.install(r"<game folder>", {path: data})  # a mod of one file
 install.uninstall(r"<game folder>")
 ```
+
+Which library holds a clip, when you only know part of the clip's name:
+
+```python
+from sowkit import anix, game, skel
+
+g = game.Game(r"<game folder>", mod=False)
+talion = skel.read(g.read(r"characters\modelcharacters\player\base\player_base.skel"))
+for library in talion.libraries:          # every library the skeleton lists
+    if library.lower() in g.files:        # ... that exists as a file
+        for clip in anix.read(g.read(library)).clips:
+            if "bellystab" in clip.name.lower():
+                print(clip.name, library)
+```
+
+It prints, among others,
+`PL_Bip_Sync_InstaKill_F_BellyStab characters\animationcharacters\player\pl_sync_chord\pl_sync_chordkill_front.anix`.
+With `orc_base.skel` in place of `player_base.skel` you search the orcs'
+libraries. To check whether a skeleton lists one library, test
+`r"<library path in lower case>" in [name.lower() for name in talion.libraries]`.
 
 `sowkit.tex` and `sowkit.bc` read and write textures, `sowkit.skel`,
 `sowkit.anix` and `sowkit.pose` skeletons and animations. `anix.extend`

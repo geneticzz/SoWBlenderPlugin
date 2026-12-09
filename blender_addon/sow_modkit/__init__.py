@@ -223,6 +223,8 @@ class SOWKIT_OT_find_files(bpy.types.Operator):
             try:
                 names = g.find(s.search)
             except re.error:
+                names = []
+            if not names:  # a pasted game path: "\b" in "orcs\bodies" is a word boundary to a pattern
                 names = g.find(re.escape(s.search))
         except (OSError, ValueError) as error:
             self.report({"ERROR"}, "Game files: %s" % error)

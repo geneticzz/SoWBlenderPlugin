@@ -130,6 +130,11 @@ report["after_uninstall"] = sowgame.Game(game).read("characters\\kit\\kit_base.s
 report["list_restored"] = (open(os.path.join(game, "x64", "default.archcfg")).read()
                            == "..\\Kit.Arch06\n..\\Anim.Arch06\n")
 
+# A game path pasted into the search field finds its file, though "\a" means something else to a search pattern.
+s.search = "kitanim\\anim_base"
+bpy.ops.sow_modkit.find_files()
+report["find_path"] = [r.name for r in s.results]
+
 # A clip into a game library: the active rig's animation added to the chosen library, the library into the mod.
 s.search = "anim_"
 bpy.ops.sow_modkit.find_files()
@@ -308,6 +313,7 @@ assert report["mod_add"] == ["FINISHED"] and report["mod_files"] == [["character
 assert report["mod_install"] == ["FINISHED"] and report["after_install"] == "MODDED", report  # ours wins
 assert report["mod_uninstall"] == ["FINISHED"] and report["after_uninstall"] == "SKELDATA", report
 assert report["list_restored"], report
+assert report["find_path"] == ["characters\\kitanim\\anim_base.skel"], report["find_path"]
 assert report["clip_into_library"] == ["FINISHED"], report
 assert report["extended"] == [["bind", "Kit_Original", "GEN_Kit_Clip"], "characters\\kitanim\\anim_lib.anix",
                               [[500, "APPLYDAMAGE;"]]], report  # the library's own clip kept, the new one added
