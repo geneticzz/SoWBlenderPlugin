@@ -1,8 +1,8 @@
 """Game clips onto Blender armatures.
 
 The armatures are the ones Monstey Mesh Publisher imports (rest pose
-C * M * inverse(C), C = (x, -z, y) / 100), with the game's bone names. Each
-30 fps frame of the clip becomes a keyframe; bones are matched by name.
+C * M * inverse(C), C = (x, -z, y) / 100). Each 30 fps frame of the clip
+becomes a keyframe; rigbones.py says which rig bone is which game bone.
 """
 import json
 import math
@@ -11,6 +11,8 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 from sowkit import anix, pose, skel
+
+from . import rigbones
 
 AXES = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))  # game (Y up) -> Blender (Z up)
 CM = 0.01
@@ -40,8 +42,11 @@ def import_clip(armature, skeleton_path, library_path, clip_name, start_frame=0)
 
     action = bpy.data.actions.new(clip.name)
     armature.animation_data_create().action = action
-    names = {bone.name for bone in rig.bones}
-    bones = [b for b in armature.pose.bones if b.name in names]
+    game_of = {rig_name: name for name, rig_name in rigbones.game_names(armature, skeleton).items()}
+    bones = [b for b in armature.pose.bones if b.name in game_of]
+    for b in bones:
+        if b.parent and b.parent.name not in game_of:
+            raise ValueError("%s hangs on %s, which is not a bone of the skeleton" % (b.name, b.parent.name))
     rest = {b.name: b.bone.matrix_local for b in bones}
     rest_relative = {b.name: (rest[b.parent.name].inverted() @ rest[b.name] if b.parent else rest[b.name])
                      for b in bones}
@@ -52,7 +57,8 @@ def import_clip(armature, skeleton_path, library_path, clip_name, start_frame=0)
     for k, tick in enumerate(ticks):
         world = {name: to_blender(*transform) for name, transform in rig.globals(pose.at(tracks, tick)).items()}
         for b in bones:
-            relative = world[b.parent.name].inverted() @ world[b.name] if b.parent else world[b.name]
+            mine = world[game_of[b.name]]
+            relative = world[game_of[b.parent.name]].inverted() @ mine if b.parent else mine
             location, rotation, _ = (rest_relative[b.name].inverted() @ relative).decompose()
             if b.name in previous and previous[b.name].dot(rotation) < 0:
                 rotation.negate()  # keep keys continuous, Blender interpolates componentwise
@@ -69,4 +75,4 @@ def import_clip(armature, skeleton_path, library_path, clip_name, start_frame=0)
         marker = action.pose_markers.new(text[:MARKER_NAME])
         marker.frame = start_frame + round(tick * 0.03)
     return dict(clip=clip.name, frames=len(ticks), bones=len(bones), events=len(events),
-                missing=sorted(set(tracks) - {b.name for b in bones}))
+                missing=sorted(set(tracks) - set(game_of.values())))

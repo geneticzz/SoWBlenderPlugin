@@ -14,6 +14,8 @@ from mathutils import Matrix
 
 from sowkit import anix, pose, skel
 
+from . import rigbones
+
 AXES = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))
 CM = 0.01
 
@@ -47,7 +49,8 @@ def export_clip(armature, skeleton, name, start_frame, end_frame):
     """The armature's animation from start_frame to end_frame as a clip for `skeleton`."""
     scene = bpy.context.scene
     rig = pose.Rig(skeleton)
-    present = {b.name for b in armature.pose.bones}
+    rig_bone = rigbones.game_names(armature, skeleton)
+    present = set(rig_bone)
     rotations = {b.name: [] for b in skeleton.bones if b.name in present}
     positions = {b.name: [] for b in skeleton.bones if b.name in present}
     previous_frame = scene.frame_current
@@ -57,7 +60,7 @@ def export_clip(armature, skeleton, name, start_frame, end_frame):
         world = {}
         for i, bone in enumerate(skeleton.bones):
             if bone.name in present:
-                world[bone.name] = to_game(armature.matrix_world @ armature.pose.bones[bone.name].matrix)
+                world[bone.name] = to_game(armature.matrix_world @ armature.pose.bones[rig_bone[bone.name]].matrix)
             else:
                 pr, pt = world[skeleton.bones[bone.parent].name] if bone.parent >= 0 else (pose.IDENTITY, pose.ORIGIN)
                 lr, lt = rig.bind_local[i]

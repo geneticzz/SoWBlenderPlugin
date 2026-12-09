@@ -206,6 +206,53 @@ if real_game:
     report["model_mod"] = [len(entry), open(bpy.path.abspath(entry[0].source), "rb").read() == real.read(mesh)
                            if entry else None]
 
+    # An animation on a rig straight from Open model (its bones keep Monstey's names): a game clip put on
+    # it moves the body, and written back into the library it is the same motion.
+    from sowkit import pose as sowpose, skel as sowskel2
+    s.mod_files.clear()
+    report["bodies"] = []
+    for body, skeleton_file, library_file, clip_name in (
+            ("player_body_talion", "player_base", "pl_sync_chordkill_front", "PL_Bip_Sync_InstaKill_F_BellyStab"),
+            ("orc_buff_body001", "orc_base", "orc_sync_chordkill", "Bip_PL_Sync_InstaKill_F_BellyStab")):
+        wanted = {}
+        for key, pattern in (("body", body + "\\.mesh$"), ("skel", skeleton_file + "\\.skel$"),
+                             ("library", library_file + "\\.anix$")):
+            s.search = "\\\\" + pattern
+            bpy.ops.sow_modkit.find_files()
+            s.result_index = 0
+            wanted[key] = s.results[0].name
+            if key == "body":
+                bpy.ops.sow_modkit.open_model()
+            else:
+                bpy.ops.sow_modkit.extract_file()
+        body_rig = bpy.context.scene.monstey_publisher.native_rig
+        bpy.context.view_layer.objects.active = body_rig
+        s.clip = clip_name
+        imported = list(bpy.ops.sow_modkit.import_clip())
+        bpy.context.scene.frame_set(9)
+        posed = sum(1 for b in body_rig.pose.bones
+                    if abs(b.rotation_quaternion.w) < 0.99999 or b.location.length > 1e-4)
+        s.clip_name = "GEN_Round_Trip"
+        written = list(bpy.ops.sow_modkit.clip_into_library())
+        entry = [m for m in s.mod_files if m.name == wanted["library"]]
+        worst = 99.0
+        if entry:
+            bones = sowskel2.read(real.read(wanted["skel"]))
+            new_library = sowanix.read(open(bpy.path.abspath(entry[0].source), "rb").read())
+            old_library = sowanix.read(real.read(wanted["library"]))
+            figure = sowpose.Rig(bones)
+            old_tracks = sowpose.tracks(old_library, old_library.clip(clip_name), bones)
+            new_tracks = sowpose.tracks(new_library, new_library.clip("GEN_Round_Trip"), bones)
+            # The bones the body model has: Talion's all 128, the orc's 76 of 100 (no weapon, shield, sheath,
+            # camera or attach bones; a clip made on that rig leaves those at their bind pose).
+            have = set(sow_modkit.rigbones.game_names(body_rig, bones))
+            worst = 0.0
+            for tick in (0, 300, 1933, 3100):
+                old_pose = figure.globals(sowpose.at(old_tracks, tick))
+                new_pose = figure.globals(sowpose.at(new_tracks, tick))
+                worst = max([worst] + [math.dist(old_pose[n][1], new_pose[n][1]) for n in have])
+        report["bodies"].append([body, imported, posed, written, worst, len(have), len(bones.bones)])
+
 addon_utils.disable("sow_modkit", default_set=True)
 report["unregistered"] = not hasattr(bpy.types.Scene, "sow_modkit") and not hasattr(bpy.types.Scene, "monstey_publisher")
 
@@ -274,6 +321,11 @@ assert report["coexist"] == [True, True, True, "Monstey"] and report["coexist_st
 if real_game:
     assert report["open_model"] == ["FINISHED"] and report["model_bones"] == [True, 3], report  # names kept
     assert report["model_to_mod"] == ["FINISHED"] and report["model_mod"] == [1, True], report  # byte for byte
-    print("addon: ok (registered in Blender; a game model opened and written back unchanged)")
+    for body, imported, posed, written, worst, have, of in report["bodies"]:
+        assert imported == ["FINISHED"] and posed > 40, report["bodies"]  # the body moves
+        assert written == ["FINISHED"] and worst < 0.5, report["bodies"]  # and comes back the same motion
+    assert [b[5:] for b in report["bodies"]] == [[128, 128], [76, 100]], report["bodies"]
+    print("addon: ok (registered in Blender; a game model opened and written back unchanged; BellyStab put on "
+          "Talion's and an orc's body and written back within %.2f cm)" % max(b[4] for b in report["bodies"]))
 else:
     print("addon: ok (registered in Blender; no game folder given, skipped the game model)")
